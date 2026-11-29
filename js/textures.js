@@ -437,3 +437,16 @@ export function strokeMaterialBaked() {
   m.customProgramCacheKey = () => 'strokeBaked';
   return (_baked = m);
 }
+
+export function poppyTex() {
+  return alphaCanvas('poppy', 128, (ctx, S, r) => {
+    const g = ['#5a9040', '#3f7a3a', '#7aa84a', '#2f6a40'];
+    for (let i = 0; i < 26; i++) { const x0 = S / 2 + (r() - 0.5) * S * 0.6, h = S * (0.35 + r() * 0.5); blade(ctx, x0, S, x0 + (r() - 0.5) * S * 0.4, S - h, (r() - 0.5) * 16, 3 + r() * 3, g[(r() * g.length) | 0]); }
+    const red = ['#e03020', '#f04a2a', '#c82018', '#f06a3a'];
+    for (let i = 0; i < 8; i++) {
+      const x = S * 0.15 + r() * S * 0.7, y = S * 0.08 + r() * S * 0.45;
+      for (let k = 0; k < 4; k++) { ctx.fillStyle = red[(r() * red.length) | 0]; ctx.beginPath(); ctx.ellipse(x + (r() - 0.5) * 10, y + (r() - 0.5) * 8, 7 + r() * 5, 5 + r() * 4, r() * 3, 0, 7); ctx.fill(); }
+      ctx.fillStyle = '#2a1a1a'; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fill();
+    }
+  });
+}

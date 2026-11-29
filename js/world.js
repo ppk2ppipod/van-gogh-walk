@@ -33,6 +33,12 @@ export const MILL = { x: -128, z: -70 };
 export const IRIS = { x: riverX(-58) - 17, z: -58 };   // 붓꽃밭
 export const ORCH = { x: -96, z: 92 };                  // 아몬드 과수원
 export const ROOM = { x: 230, y: 90, z: 230 };           // 아를의 침실 (지형 밖 별도 공간)
+export const NCAFE = { x: 262, y: 90, z: 232 };          // 밤의 카페 (실내)
+export const STILL = { x: 230, y: 90, z: 264 };          // 정물의 방
+export const BEACH = { x: -230, y: 90, z: 230 };         // 생트마리 해변
+export const VINE = { x: 112, z: -100 };                 // 붉은 포도밭
+export const POPPY = { x: 118, z: 96 };                  // 양귀비 들판
+export const COT = { x: 40, z: -136 };                   // 초가집 마을
 
 export function terrainH(x, z) {
   const vil = rectMask(x, z, -62, 62, -98, 54, 26);
@@ -188,7 +194,7 @@ class Builder {
         for (let t = 0; t < pos.length; t += 9) {
           const ax = pos[t], ay = pos[t + 1], az = pos[t + 2], ux = pos[t + 3] - ax, uy = pos[t + 4] - ay, uz = pos[t + 5] - az, vx = pos[t + 6] - ax, vy = pos[t + 7] - ay, vz = pos[t + 8] - az;
           let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l2 = Math.hypot(nx, ny, nz), area = l2 * 0.5;
-          const sc = ay > 70 ? 0.42 : 1;   // 실내는 작은 붓으로 촘촘하게
+          const sc = ay > 70 && !mat.userData.outdoor ? 0.42 : 1;   // 실내는 작은 붓으로 촘촘하게
           if (area < 0.3 * sc * sc) continue;
           nx /= l2; ny /= l2; nz /= l2;
           const fn = area * density / (sc * sc) * (sc < 1 ? 0.75 : 1); let cnt = Math.floor(fn) + (rnd() < fn % 1 ? 1 : 0);
@@ -403,9 +409,9 @@ export function buildWorld(scene, opt = {}) {
   // ---------- 집 ----------
   function house(o) {
     const { x, z, w, d, floors = 2, th = 0 } = o;
-    const y0 = terrainH(x, z) - 0.25;
+    const y0 = terrainH(x, z) - (o.sink ?? 0.25);
     const Tf = makeT(x, y0, z, th);
-    const h = floors * 3 + 0.5, rh = o.rh ?? d * 0.32;
+    const h = floors * 3 + 0.5 + (o.sink ? o.sink - 0.25 : 0), rh = o.rh ?? d * 0.32;
     const wall = o.wall, roof = o.roof, sh = o.shutter, door = o.door ?? M.doorBrown;
     B.box(M.trim, Tf, -w / 2 - 0.1, w / 2 + 0.1, 0, 0.6, -d / 2 - 0.1, d / 2 + 0.1);
     B.box(wall, Tf, -w / 2, w / 2, 0, h, -d / 2, d / 2);
@@ -801,6 +807,156 @@ export function buildWorld(scene, opt = {}) {
     const L = new THREE.PointLight(0xffefd0, 16, 14, 1.4); L.position.set(R0.x - 0.3, y + 2.5, R0.z + 0.4); root.add(L);
   }
 
+  // =====================================================================
+  //  추가 무대들
+  // =====================================================================
+  const tx_ = (key, hexes, o) => T.toon(T.strokeTex(key, hexes, o));
+  const chairAt = (cx, y, cz, th, id, sc = 1) => {
+    const Tf = makeT(cx, y, cz, th), woodM = tx_('bedWood', ['#e0a030', '#f0b840', '#c88420', '#f6cc60'], { angle: Math.PI / 2 });
+    B.box(M.hay, Tf, -0.23 * sc, 0.23 * sc, 0.44 * sc, 0.5 * sc, -0.23 * sc, 0.23 * sc);
+    B.box(woodM, Tf, -0.23 * sc, 0.23 * sc, 0.5 * sc, 1.05 * sc, -0.27 * sc, -0.21 * sc);
+    for (const [a, b] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) B.box(woodM, Tf, (a - 0.03) * sc, (a + 0.03) * sc, 0, 0.44 * sc, (b - 0.03) * sc, (b + 0.03) * sc);
+    addCol({ type: 'circle', x: cx, z: cz, r: 0.3 * sc, top: y + 0.5 * sc });
+    if (id) W.seats[id] = { id, x: cx, z: cz, y: y + 0.52 * sc, th, kind: 'chair' };
+    return Tf;
+  };
+  const roomShell = (cx, y, cz, hx, hz, wallM, floorM, ceilM, h = 3.2) => {
+    B.box(floorM, ID, cx - hx - 0.2, cx + hx + 0.2, y - 0.3, y, cz - hz - 0.2, cz + hz + 0.2);
+    B.box(ceilM, ID, cx - hx - 0.2, cx + hx + 0.2, y + h, y + h + 0.15, cz - hz - 0.2, cz + hz + 0.2, false);
+    B.box(wallM, ID, cx - hx - 0.2, cx - hx, y, y + h, cz - hz, cz + hz); B.box(wallM, ID, cx + hx, cx + hx + 0.2, y, y + h, cz - hz, cz + hz);
+    B.box(wallM, ID, cx - hx - 0.2, cx + hx + 0.2, y, y + h, cz + hz, cz + hz + 0.2); B.box(wallM, ID, cx - hx - 0.2, cx + hx + 0.2, y, y + h, cz - hz - 0.2, cz - hz);
+    for (const c of [[cx, cz - hz - 0.1, hx + 0.2, 0.1], [cx, cz + hz + 0.1, hx + 0.2, 0.1], [cx - hx - 0.1, cz, 0.1, hz + 0.1], [cx + hx + 0.1, cz, 0.1, hz + 0.1]]) addCol({ type: 'box', x: c[0], z: c[1], hw: c[2], hd: c[3], top: y + h });
+    addCol({ type: 'box', x: cx, z: cz, hw: hx + 0.2, hd: hz + 0.2, top: y });
+  };
+
+  // ---------- 밤의 카페 (실내) ----------
+  {
+    const C = NCAFE, y = C.y;
+    const wallM = tx_('ncWall', ['#b83a2a', '#c84a30', '#a02a24', '#d05a38', '#8a2a2a'], { angle: Math.PI / 2 });
+    const floorM = tx_('ncFloor', ['#d8b84a', '#e8cc5a', '#c4a038', '#b8b050', '#e0a840'], { angle: Math.PI / 2, spread: 0.15, len: [16, 32] });
+    const ceilM = tx_('ncCeil', ['#4a8a5a', '#5a9a68', '#3a7a50', '#6aaa70'], { angle: 0 });
+    const feltM = tx_('felt', ['#3a8a4a', '#4a9a58', '#2f7a44'], { angle: 0 });
+    roomShell(C.x, y, C.z, 3.5, 5, wallM, floorM, ceilM, 3.4);
+    // 당구대
+    const bx = C.x - 0.6, bz = C.z + 0.5;
+    B.box(M.wood, ID, bx - 0.7, bx + 0.7, y + 0.45, y + 0.86, bz - 1.25, bz + 1.25);
+    B.box(feltM, ID, bx - 0.6, bx + 0.6, y + 0.86, y + 0.9, bz - 1.15, bz + 1.15);
+    for (const [a, b] of [[-0.6, -1.1], [0.6, -1.1], [-0.6, 1.1], [0.6, 1.1]]) B.box(M.wood, ID, bx + a - 0.07, bx + a + 0.07, y, y + 0.45, bz + b - 0.07, bz + b + 0.07);
+    addCol({ type: 'box', x: bx, z: bz, hw: 0.72, hd: 1.27, top: y + 0.9 });
+    const cue = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 1.5, 6), M.wood); cue.position.set(bx + 0.1, y + 0.93, bz - 0.2); cue.rotation.set(0, 0.5, Math.PI / 2); root.add(cue);
+    for (const [dx, dz, col] of [[-0.2, 0.3, 0xf0f0e0], [0.15, 0.1, 0xd03020], [0.0, -0.5, 0xf0f0e0]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshToonMaterial({ color: col, gradientMap: T.gradientMap() })); b.position.set(bx + dx, y + 0.935, bz + dz); root.add(b); }
+    // 천장 등 (노란 후광)
+    const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 2.5, 1.1) });
+    for (const [lx, lz] of [[C.x - 1.4, C.z - 2.4], [C.x + 1.3, C.z - 0.2], [C.x - 1.2, C.z + 2.4], [C.x + 1.2, C.z + 3.4]]) {
+      B.box(M.iron, ID, lx - 0.02, lx + 0.02, y + 2.75, y + 3.4, lz - 0.02, lz + 0.02);
+      const lm = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), lampM); lm.position.set(lx, y + 2.68, lz); root.add(lm);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.75 })); sp.position.set(lx, y + 2.68, lz); sp.scale.set(1.9, 1.9, 1); root.add(sp);
+    }
+    // 벽 따라 놓인 탁자와 의자
+    let si = 0;
+    for (const side of [-1, 1]) for (const tz of [C.z - 3.2, C.z - 0.6, C.z + 2.2]) {
+      if (side === 1 && tz < C.z - 2) continue;   // 그 자리는 바
+      const tx = C.x + side * 2.85;
+      B.box(M.trim, ID, tx - 0.4, tx + 0.4, y + 0.72, y + 0.77, tz - 0.45, tz + 0.45);
+      B.box(M.iron, ID, tx - 0.04, tx + 0.04, y, y + 0.72, tz - 0.04, tz + 0.04);
+      addCol({ type: 'box', x: tx, z: tz, hw: 0.42, hd: 0.47, top: y + 0.78 });
+      B.box(M.shutterGreen, ID, tx - 0.08, tx + 0.02, y + 0.77, y + 1.02, tz - 0.05, tz + 0.05);
+      chairAt(tx - side * 0.15, y, tz + 0.85, side < 0 ? Math.PI / 2 : -Math.PI / 2, 'nc' + si++);
+      chairAt(tx - side * 0.15, y, tz - 0.85, side < 0 ? Math.PI / 2 : -Math.PI / 2, 'nc' + si++);
+    }
+    // 바 · 문 · 시계
+    B.box(M.wood, ID, C.x + 1.3, C.x + 3.3, y, y + 1.1, C.z - 4.7, C.z - 4.0); B.box(M.trim, ID, C.x + 1.25, C.x + 3.35, y + 1.1, y + 1.15, C.z - 4.75, C.z - 3.95);
+    addCol({ type: 'box', x: C.x + 2.3, z: C.z - 4.35, hw: 1.05, hd: 0.4, top: y + 1.15 });
+    [['shutterGreen', 1.6], ['awning', 1.85], ['shutterBlue', 2.1], ['roofRed', 2.4], ['shutterTeal', 2.7], ['awning', 2.95]].forEach(([m, ox], i) => B.box(M[m], ID, C.x + ox, C.x + ox + 0.09, y + 1.15, y + 1.4 + (i % 2) * 0.08, C.z - 4.45, C.z - 4.36));
+    B.box(tx_('curtain', ['#c8b84a', '#d8c85a', '#a8a040', '#e0d070'], { angle: Math.PI / 2 }), ID, C.x - 0.6, C.x + 0.5, y, y + 2.3, C.z - 5, C.z - 4.94);
+    B.box(M.trim, ID, C.x - 0.28, C.x + 0.18, y + 2.5, y + 2.95, C.z - 5, C.z - 4.93); B.box(M.iron, ID, C.x - 0.07, C.x - 0.03, y + 2.62, y + 2.83, C.z - 4.93, C.z - 4.91);
+    const L = new THREE.PointLight(0xffe0a0, 26, 18, 1.3); L.position.set(C.x, y + 2.5, C.z + 0.4); root.add(L);
+  }
+
+  // ---------- 정물의 방: 꽃병의 해바라기 / 고흐의 의자 ----------
+  {
+    const S = STILL, y = S.y;
+    const yel = tx_('stillYellow', ['#e8c64a', '#f0d460', '#dcb238', '#f6e08a', '#d8c060'], { angle: Math.PI / 2 });
+    const teal = tx_('stillTeal', ['#7ab0a8', '#8cc0b6', '#689e98', '#a0ccc0', '#5a9090'], { angle: Math.PI / 2 });
+    const tile = tx_('stillTile', ['#b0503a', '#c06044', '#9a4030', '#a86a4a', '#b87850'], { angle: 0, spread: 0.9, len: [8, 14], width: [5, 8] });
+    const tableTop = tx_('stillTable', ['#d8a838', '#e8bc4a', '#c8922a', '#e0c060'], { angle: 0 });
+    roomShell(S.x, y, S.z, 3, 2.5, yel, tableTop, M.wallCream, 3.0);
+    // 오른쪽 절반: 붉은 타일 바닥 + 청록 벽
+    B.box(tile, ID, S.x + 0.05, S.x + 3, y, y + 0.02, S.z - 2.5, S.z + 2.5);
+    B.box(teal, ID, S.x + 0.05, S.x + 3, y, y + 3, S.z - 2.5, S.z - 2.44); B.box(teal, ID, S.x + 2.94, S.x + 3, y, y + 3, S.z - 2.5, S.z + 2.5);
+    B.box(M.shutterTeal, ID, S.x + 2.9, S.x + 2.96, y, y + 2.2, S.z + 0.6, S.z + 1.6);
+    // 꽃병이 놓인 탁자
+    const tx = S.x - 1.5, tz = S.z - 2.05;
+    B.box(tableTop, ID, tx - 1.1, tx + 1.1, y + 0.78, y + 0.86, tz - 0.42, tz + 0.42);
+    B.box(M.wood, ID, tx - 1.05, tx + 1.05, y, y + 0.78, tz - 0.38, tz - 0.3);
+    addCol({ type: 'box', x: tx, z: tz, hw: 1.12, hd: 0.44, top: y + 0.86 });
+    const vase = new THREE.Mesh(new THREE.LatheGeometry([[0.001, 0], [0.11, 0], [0.17, 0.12], [0.165, 0.26], [0.1, 0.37], [0.105, 0.44]].map(p => new THREE.Vector2(p[0], p[1])), 16), tx_('vase', ['#e8c85a', '#f0d870', '#d8b040', '#f4e8b0', '#c8a838']));
+    vase.position.set(tx, y + 0.86, tz); vase.castShadow = true; root.add(vase);
+    const sfM = T.toon(T.sunflowerAtlas(), { alphaTest: 0.5, side: THREE.DoubleSide });
+    const headG = new THREE.PlaneGeometry(0.36, 0.36); { const uv = headG.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5, 0.5 + uv.getY(i) * 0.5); }
+    const stemM = new THREE.MeshToonMaterial({ color: 0x5f8a3a, gradientMap: T.gradientMap() });
+    for (let i = 0; i < 13; i++) {
+      const a = (i / 13) * 6.283 + r() * 0.4, rad = 0.12 + r() * 0.34, hx = tx + Math.cos(a) * rad, hy = y + 1.42 + Math.sin(a) * rad * 0.9 + r() * 0.12, hz = tz + 0.05 + r() * 0.22;
+      const hd = new THREE.Mesh(headG, sfM); hd.position.set(hx, hy, hz); hd.rotation.set((r() - 0.5) * 0.7, (r() - 0.5) * 0.9, r() * 6.28); hd.scale.setScalar(0.85 + r() * 0.5); root.add(hd);
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5), stemM); const from = new THREE.Vector3(tx, y + 1.28, tz), to = new THREE.Vector3(hx, hy, hz - 0.02);
+      st.position.copy(from).lerp(to, 0.5); st.scale.y = from.distanceTo(to); st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()); root.add(st);
+    }
+    // 고흐의 의자 (골풀 방석 위의 파이프와 담배쌈지) + 양파 상자
+    const cx = S.x + 1.7, cz = S.z - 0.6;
+    const Tf = chairAt(cx, y, cz, 0.55, 'vgchair', 1.15);
+    B.box(M.iron, Tf, -0.1, 0.06, 0.58, 0.6, -0.02, 0.02); B.box(M.trim, Tf, 0.02, 0.16, 0.58, 0.61, 0.06, 0.16);
+    B.box(M.wood, ID, S.x + 2.2, S.x + 2.85, y, y + 0.3, S.z - 2.3, S.z - 1.8); addCol({ type: 'box', x: S.x + 2.52, z: S.z - 2.05, hw: 0.34, hd: 0.27, top: y + 0.3 });
+    for (let i = 0; i < 5; i++) { const o = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshToonMaterial({ color: 0xd8a040, gradientMap: T.gradientMap() })); o.position.set(S.x + 2.32 + r() * 0.4, y + 0.34, S.z - 2.2 + r() * 0.3); root.add(o); }
+    const L = new THREE.PointLight(0xfff0d0, 16, 12, 1.3); L.position.set(S.x, y + 2.5, S.z + 0.6); root.add(L);
+  }
+
+  // ---------- 생트마리 해변의 고깃배 ----------
+  {
+    const Bc = BEACH, y = Bc.y;
+    const sand = tx_('sand', ['#e0c88a', '#ecd8a0', '#d0b474', '#f2e4b8', '#c8b890', '#d8c0a0'], { angle: 0, spread: 0.5 }); sand.userData.outdoor = true;
+    B.box(sand, ID, Bc.x - 34, Bc.x + 34, y - 1, y, Bc.z - 32, Bc.z + 6.5);
+    B.box(M.trim, ID, Bc.x - 34, Bc.x + 34, y - 0.26, y - 0.2, Bc.z + 6.3, Bc.z + 7.4);                       // 파도 거품
+    const seaNear = tx_('seaNear', T.P.water, { angle: 0, spread: 0.15 }); seaNear.userData.outdoor = true;
+    B.box(seaNear, ID, Bc.x - 34, Bc.x + 34, y - 0.6, y - 0.23, Bc.z + 6.5, Bc.z + 27);
+    addCol({ type: 'box', x: Bc.x, z: Bc.z - 12.75, hw: 34, hd: 19.25, top: y });
+    const seaM = tx_('seaFar', T.P.water, { angle: 0, spread: 0.12, len: [14, 30] }); seaM.map.repeat.set(150, 70);
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 420).rotateX(-Math.PI / 2), seaM); sea.position.set(Bc.x, y - 0.25, Bc.z + 6 + 208); sea.receiveShadow = true; root.add(sea);
+    W.anim.push((dt) => { seaM.map.offset.y += dt * 0.04; });
+    // 모래언덕 (뒤와 양옆)
+    const duneG = new THREE.SphereGeometry(1, 16, 10);
+    for (const [dx, dz, sx, sy, sz] of [[-26, -34, 16, 3.5, 8], [-6, -36, 18, 4.5, 9], [16, -35, 15, 3.2, 8], [34, -30, 9, 3, 12], [-38, -24, 9, 3.4, 14], [38, -10, 7, 2.2, 12], [-38, 0, 7, 2.4, 10]]) {
+      const d = new THREE.Mesh(duneG, sand); d.position.set(Bc.x + dx, y - 0.4, Bc.z + dz); d.scale.set(sx, sy, sz); d.receiveShadow = true; root.add(d);
+    }
+    // 고깃배 네 척
+    const boat = (cx, cz, th, hullHex, deckHex, Lb = 4.6) => {
+      const Tf = makeT(cx, y, cz, th), hull = tx_('hull' + hullHex[0], hullHex, { angle: 0, spread: 0.2 }), deck = tx_('deck' + deckHex[0], deckHex, { angle: 0 }); hull.userData.outdoor = deck.userData.outdoor = true;
+      const bowT = Tf(0, 1.05, Lb / 2), sternT = Tf(0, 0.85, -Lb / 2), pT = Tf(0.85, 0.82, 0.2), sT = Tf(-0.85, 0.82, 0.2), bowB = Tf(0, 0.05, Lb / 2 - 0.6), sternB = Tf(0, 0.05, -Lb / 2 + 0.45), pB = Tf(0.45, 0, 0), sB = Tf(-0.45, 0, 0), ctr = Tf(0, 0.45, 0);
+      B.quad(hull, bowT, pT, pB, bowB, ctr); B.quad(hull, pT, sternT, sternB, pB, ctr); B.quad(hull, bowT, sT, sB, bowB, ctr); B.quad(hull, sT, sternT, sternB, sB, ctr);
+      const dn = Tf(0, -6, 0), d1 = Tf(0, 0.9, Lb / 2 - 0.15), d2 = Tf(0.78, 0.68, 0.2), d3 = Tf(0, 0.72, -Lb / 2 + 0.12), d4 = Tf(-0.78, 0.68, 0.2);
+      B.tri(deck, d1, d2, d3, dn); B.tri(deck, d1, d3, d4, dn);
+      B.box(M.wood, Tf, -0.05, 0.05, 0.65, 4.4, 0.45, 0.55); B.box(M.wood, Tf, -0.03, 0.03, 3.7, 3.77, -1.3, 1.7);
+      addCol({ type: 'box', x: cx, z: cz, hw: 0.9, hd: Lb / 2, rot: th, top: y + 1.0 });
+    };
+    boat(Bc.x - 5.5, Bc.z + 2.0, 0.5, ['#c8382a', '#d84a34', '#a82a22'], ['#3a8a5a', '#4a9a68']);
+    boat(Bc.x - 1.6, Bc.z + 1.2, 0.2, ['#3a6ab8', '#4a80cc', '#2d5494'], ['#e0c050', '#ecd060']);
+    boat(Bc.x + 2.6, Bc.z + 2.4, -0.15, ['#3a8a5a', '#4a9a68', '#2f7448'], ['#c8382a', '#d84a34']);
+    boat(Bc.x + 6.8, Bc.z + 1.0, -0.55, ['#e0c050', '#ecd060', '#c8a438'], ['#3a6ab8', '#4a80cc']);
+    // 멀리 떠 있는 돛단배
+    for (const [dx, dz, s] of [[-14, 30, 1], [-4, 44, 0.8], [9, 36, 1.1], [22, 52, 0.8]]) {
+      const Tf = makeT(Bc.x + dx, y - 0.25, Bc.z + dz, 0.4), c0 = Tf(0, 1, 0);
+      B.box(M.wood, Tf, -0.4 * s, 0.4 * s, 0, 0.5 * s, -1.6 * s, 1.6 * s);
+      B.tri(M.trim, Tf(0, 0.5 * s, 1.4 * s), Tf(0, 0.5 * s, -0.4 * s), Tf(0, 4.4 * s, 0.1 * s), Tf(-5, 2, 0)); B.tri(M.trim, Tf(0, 0.5 * s, 1.4 * s), Tf(0, 0.5 * s, -0.4 * s), Tf(0, 4.4 * s, 0.1 * s), Tf(5, 2, 0));
+      B.tri(M.wallOchre, Tf(0, 0.6 * s, -0.6 * s), Tf(0, 0.6 * s, -1.5 * s), Tf(0, 3.2 * s, -0.5 * s), Tf(-5, 2, 0)); B.tri(M.wallOchre, Tf(0, 0.6 * s, -0.6 * s), Tf(0, 0.6 * s, -1.5 * s), Tf(0, 3.2 * s, -0.5 * s), Tf(5, 2, 0));
+    }
+  }
+
+  // ---------- 코르드빌의 초가집 ----------
+  {
+    const thatch = tx_('thatch', ['#b89a50', '#c8ac60', '#a08440', '#8a8a4a', '#d0b870', '#7a7a40'], { angle: Math.PI / 2, spread: 0.3 }); thatch.side = THREE.DoubleSide;
+    for (const [dx, dz, th, w, d, wall] of [[-9, -5, 0.25, 9, 6.5, M.wallCream], [2, -9, -0.1, 8, 6, M.wallCream], [12, -4, -0.45, 9.5, 6.5, M.wallOchre], [-14, 7, 1.15, 7.5, 6, M.wallCream]])
+      house({ x: COT.x + dx, z: COT.z + dz, w, d, th, floors: 1, wall, roof: thatch, shutter: r() < 0.5 ? M.shutterGreen : M.shutterBlue, door: M.doorGreen, rh: d * 0.8, sink: 1.3 });
+  }
+
   B.build(root, { strokes: SL.build, rnd: r, density: 9 * DEN, big: BIG });
 
   // ---------- 나무 ----------
@@ -971,6 +1127,31 @@ export function buildWorld(scene, opt = {}) {
     root.add(instanced(crossQuad(0.9, 0.9), fm, blooms, { cast: true }));
   }
 
+  // ---------- 아를의 붉은 포도밭 ----------
+  {
+    const vineM = windify(T.toon(T.strokeTex('vine', ['#c8402a', '#e0602a', '#a82a22', '#e8a030', '#7a2a20', '#d8c040', '#b8502a'], { flow: 2, spread: 0.8 })), 0.01);
+    const bg = new THREE.IcosahedronGeometry(0.62, 2); { const p = bg.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * 0.72 + 0.55); }
+    const bushes = [], pal = palOf(vineM);
+    for (let k = -5; k <= 5; k++) for (let x = -15; x <= 15; x += 1.9) {
+      const px = VINE.x + x + (r() - 0.5) * 0.6, pz = VINE.z + k * 2.4 + (r() - 0.5) * 0.3;
+      bushes.push({ x: px, y: terrainH(px, pz) - 0.05, z: pz, s: 0.8 + r() * 0.45, ry: r() * 6 });
+    }
+    root.add(instanced(bg, vineM, bushes, { cast: true }));
+    for (const b of bushes) {
+      addCol({ type: 'circle', x: b.x, z: b.z, r: 0.35, top: b.y + 1.2 });
+      for (let i = 0; i < (LQ ? 9 : 22); i++) {
+        const a = r() * 6.283, e = r() * 1.3, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e), ln = (0.25 + r() * 0.25) * BIG;
+        SL.trees.add(b.x + nx * 0.6 * b.s, b.y + (0.55 + ny * 0.45) * b.s, b.z + nz * 0.6 * b.s, nx, ny, nz, r() - 0.5, r() - 0.5, r() - 0.5, ln, ln * 0.55, strokeColor(pal, r), 0.01 + r() * 0.15);
+      }
+    }
+  }
+  // ---------- 양귀비 들판 ----------
+  {
+    const list = [];
+    for (let i = 0; i < (LQ ? 800 : 2000); i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 21, x = POPPY.x + Math.cos(a) * d, z = POPPY.z + Math.sin(a) * d; list.push({ x, y: terrainH(x, z) - 0.03, z, s: 0.8 + r() * 0.7, ry: r() * 6 }); }
+    root.add(instanced(crossQuad(0.9, 0.7), windify(T.toon(T.poppyTex(), { alphaTest: 0.5, side: THREE.DoubleSide }), 0.3), list));
+  }
+
   // ---------- 까마귀 (낮, 밀밭 위) ----------
   {
     const crowMat = new THREE.MeshBasicMaterial({ color: 0x14162a, side: THREE.DoubleSide });
@@ -1024,6 +1205,7 @@ export function buildWorld(scene, opt = {}) {
     const rbx = z => riverX(z) - 10;
     const PATCH = {
       plaza: [[6, -2, 25]], hill: [[HILL.x + 4, HILL.z + 8, 24]], wheat: [[0, 98, 40]], sun: [[116, -2, 33]], bridge: [[riverX(0) - 3, 3, 26]],
+      vine: [[VINE.x, VINE.z, 24]], poppy: [[POPPY.x, POPPY.z, 20]], cot: [[COT.x, COT.z + 3, 22]],
       rhone: [[rbx(-32), -32, 19], [rbx(0), 0, 19], [rbx(32), 32, 19]], olive: [[-100, 8, 30]], iris: [[IRIS.x, IRIS.z, 16]], church: [[0, -63, 17]], mill: [[MILL.x, MILL.z + 6, 24]], orch: [[ORCH.x, ORCH.z, 18]],
     };
     const waterPal = T.P.water.map(h => new THREE.Color(h)), gc = new THREE.Color();
@@ -1056,6 +1238,9 @@ export function buildWorld(scene, opt = {}) {
           }
         }
       }
+      const ACC = { poppy: ['#e03020', '#f05030', '#c82018'], vine: ['#c8402a', '#e8a030', '#8a3a6a', '#d8c040', '#b85a8a'] }[id];
+      if (ACC) { const ap = ACC.map(h => new THREE.Color(h)), [cx, cz, R] = PATCH[id][0];
+        for (let i = 0, N = Math.round(Math.PI * R * R * (id === 'vine' ? 2.2 : 0.9) * DEN); i < N; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, an = r() * 6.283, ln = (0.3 + r() * 0.35) * BIG; L.add(x, terrainH(x, z), z, 0, 1, 0, Math.cos(an), 0, Math.sin(an), ln, ln * 0.5, strokeColor(ap, r), 0.03 + r() * 0.03); } }
       const m = L.build(strokeMat); m.visible = false; root.add(m); W.patches[id] = m;
     }
     const bm = SL.build.build(strokeMat); if (bm) root.add(bm);

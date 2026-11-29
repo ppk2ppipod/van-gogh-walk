@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildWorld, U, terrainH, riverX, isStreet, isSunflower, isWheat, HILL, MILL, IRIS, ORCH, ROOM } from './world.js';
+import { buildWorld, U, terrainH, riverX, isStreet, isSunflower, isWheat, HILL, MILL, IRIS, ORCH, ROOM, NCAFE, STILL, BEACH, VINE, POPPY, COT } from './world.js';
 import { makeSky, makeSkyStrokes } from './sky.js';
 import { makePost } from './post.js';
 import { makeHuman } from './human.js';
@@ -14,7 +14,7 @@ const ui = {
   start: $('#start'), startMsg: $('#startMsg'), place: $('#place'), placeName: $('#placeName'), placeSub: $('#placeSub'),
   clock: $('#clock'), prompt: $('#prompt'), dialog: $('#dialog'), dName: $('#dName'), dText: $('#dText'), help: $('#help'),
   bag: $('#bag'), toast: $('#toast'), paint: $('#painting'), paintImg: $('#paintImg'), paintTitle: $('#paintTitle'), hint: $('#hint'),
-  fade: $('#fade'), scenes: $('#scenes'), asmrSw: $('#asmrSwitch'),
+  fade: $('#fade'), scenes: $('#scenes'), asmrSw: $('#asmrSwitch'), fsSw: $('#fsSwitch'),
 };
 
 // ---------- 렌더러 ----------
@@ -61,6 +61,7 @@ const skyStrokes = TV ? makeSkyStrokes(sky.mat.uniforms, 5200, 1.6) : makeSkyStr
 // 각 스테이지 = 원작 한 점. spawn/face: 원작 구도에 가까운 시작점, bound: 걸어 다닐 수 있는 범위, tour: ASMR 자동 감상 동선
 const FAR = (x, y, z) => [x * 300, y * 300, z * 300];
 const rb = z => riverX(z) - 12.6; // 강변 산책로
+const rectBound = (x0, x1, z0, z1) => p => { const x = Math.max(x0, Math.min(x1, p.x)), z = Math.max(z0, Math.min(z1, p.z)); const c = x !== p.x || z !== p.z; p.x = x; p.z = z; return c; };
 const circle = (cx, cz, r) => p => { const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (d > r) { p.x = cx + dx / d * r; p.z = cz + dz / d * r; return true; } return false; };
 const SCENES = [
   {
@@ -99,7 +100,7 @@ const SCENES = [
     ],
   },
   {
-    name: '해바라기', sub: 'Tournesols · 1888', hour: 9.5, spawn: [89.5, 0], face: [120, -3], pitch: 0.0, dist: 5.5,
+    name: '해바라기 들판', sub: 'Champ de tournesols · 1888', hour: 9.5, spawn: [89.5, 0], face: [120, -3], pitch: 0.0, dist: 5.5,
     bound: circle(116, -2, 31),
     tour: [
       { p: [89.5, 0.5], look: [100, 1.6, -8], wait: 8 },
@@ -218,15 +219,118 @@ const SCENES = [
       { p: [ROOM.x - 0.9, ROOM.z + 1.2], look: [ROOM.x - 1.5, ROOM.y + 0.9, ROOM.z - 2.1], wait: 9 },
     ],
   },
+  {
+    name: '씨 뿌리는 사람', sub: "Le Semeur · 1888", hour: 17.7, spawn: [20, 96], face: [-40, 100], pitch: -0.02, dist: 6,
+    bound: circle(8, 100, 30),
+    tour: [
+      { p: [20, 96], look: FAR(-0.95, 0.1, 0.1), wait: 11 },
+      { p: [8, 104], look: [-30, 2, 110], wait: 9 },
+      { p: [-6, 94], look: FAR(-0.9, 0.2, -0.25), wait: 10 },
+    ],
+  },
+  {
+    name: '삼나무와 별이 있는 길', sub: "Route avec un cyprès et une étoile · 1890", hour: 21.8, spawn: [1.2, 79], face: [-4.2, 62], pitch: -0.12, dist: 6.5,
+    bound: circle(0, 82, 22),
+    tour: [
+      { p: [1.2, 79], look: [-4.2, 9, 67], wait: 11 },
+      { p: [0.5, 89], look: [-4.5, 10, 78], wait: 10 },
+      { p: [-0.5, 71], look: FAR(0.35, 0.55, -0.75), wait: 11 },
+    ],
+  },
+  {
+    name: '밤의 하얀 집', sub: "Maison blanche, la nuit · 1890", hour: 21.2, spawn: [-6, -5], face: [-11.5, -22], pitch: -0.08, dist: 6,
+    bound: circle(-6, -6, 13),
+    tour: [
+      { p: [-6, -5], look: [-11.5, 4, -19], wait: 11 },
+      { p: [-13, -11], look: [-11, 5.5, -19], wait: 9 },
+      { p: [-3, -12.5], look: FAR(-0.62, 0.35, -0.7), wait: 10 },
+    ],
+  },
+  {
+    name: '수확', sub: "La Moisson · 1888", hour: 13.5, spawn: [-24, 70], face: [-36, 100], pitch: 0.0, dist: 6,
+    bound: circle(-22, 92, 30),
+    tour: [
+      { p: [-24, 70], look: [-30, 2, 78], wait: 9 },
+      { p: [-34, 87], look: [-42, 2.5, 96], wait: 9 },
+      { p: [-22, 100], look: FAR(0.5, 0.15, 0.8), wait: 10 },
+      { p: [-10, 84], look: [26, 2, 104], wait: 9 },
+    ],
+  },
+  {
+    name: '밤의 카페', sub: "Le Café de nuit · 1888", hour: 23.5, spawn: [NCAFE.x + 0.7, NCAFE.z + 4.2], face: [NCAFE.x - 0.3, NCAFE.z - 5], spawnY: NCAFE.y, pitch: 0.14, dist: 2.8,
+    bound: rectBound(NCAFE.x - 3.0, NCAFE.x + 3.0, NCAFE.z - 4.5, NCAFE.z + 4.6),
+    tour: [
+      { p: [NCAFE.x + 0.7, NCAFE.z + 4.2], look: [NCAFE.x - 0.4, NCAFE.y + 1.1, NCAFE.z - 1], wait: 12 },
+      { p: [NCAFE.x + 1.5, NCAFE.z + 1.6], look: [NCAFE.x - 0.6, NCAFE.y + 0.9, NCAFE.z + 0.5], wait: 9 },
+      { p: [NCAFE.x + 0.9, NCAFE.z - 2.6], look: [NCAFE.x + 2.3, NCAFE.y + 1.3, NCAFE.z - 4.3], wait: 9 },
+      { p: [NCAFE.x - 1.6, NCAFE.z - 2.2], look: [NCAFE.x, NCAFE.y + 2.7, NCAFE.z + 0.5], wait: 10 },
+    ],
+  },
+  {
+    name: '꽃병의 해바라기', sub: "Tournesols · 1888", hour: 12, spawn: [STILL.x - 1.5, STILL.z + 1.6], face: [STILL.x - 1.5, STILL.z - 2.2], spawnY: STILL.y, pitch: 0.0, dist: 2.2,
+    bound: rectBound(STILL.x - 2.6, STILL.x + 2.6, STILL.z - 1.35, STILL.z + 2.1),
+    tour: [
+      { p: [STILL.x - 1.5, STILL.z + 1.6], look: [STILL.x - 1.5, STILL.y + 1.45, STILL.z - 2.05], wait: 12 },
+      { p: [STILL.x - 0.8, STILL.z - 0.5], look: [STILL.x - 1.5, STILL.y + 1.5, STILL.z - 2.05], wait: 10 },
+      { p: [STILL.x - 2.2, STILL.z - 0.3], look: [STILL.x - 1.45, STILL.y + 1.4, STILL.z - 2.05], wait: 10 },
+    ],
+  },
+  {
+    name: '고흐의 의자', sub: "La Chaise de Vincent · 1888", hour: 12, spawn: [STILL.x + 1.1, STILL.z + 1.8], face: [STILL.x + 1.7, STILL.z - 0.6], spawnY: STILL.y, pitch: 0.3, dist: 2.3,
+    bound: rectBound(STILL.x - 2.6, STILL.x + 2.6, STILL.z - 1.35, STILL.z + 2.1),
+    tour: [
+      { p: [STILL.x + 1.1, STILL.z + 1.8], look: [STILL.x + 1.7, STILL.y + 0.5, STILL.z - 0.6], wait: 12 },
+      { p: [STILL.x + 0.6, STILL.z + 0.3], look: [STILL.x + 1.7, STILL.y + 0.6, STILL.z - 0.6], wait: 10 },
+      { p: [STILL.x + 2.3, STILL.z + 1.0], look: [STILL.x + 1.7, STILL.y + 0.5, STILL.z - 0.6], wait: 10 },
+    ],
+  },
+  {
+    name: '생트마리 해변의 고깃배', sub: "Bateaux de pêche sur la plage · 1888", hour: 9.5, spawn: [BEACH.x - 9, BEACH.z - 3], face: [BEACH.x + 2, BEACH.z + 3], spawnY: BEACH.y, pitch: 0.0, dist: 6,
+    bound: rectBound(BEACH.x - 20, BEACH.x + 20, BEACH.z - 22, BEACH.z + 5.2),
+    tour: [
+      { p: [BEACH.x - 9, BEACH.z - 3], look: [BEACH.x, BEACH.y + 1.2, BEACH.z + 2.5], wait: 11 },
+      { p: [BEACH.x - 0.5, BEACH.z - 3.8], look: [BEACH.x + 1.5, BEACH.y + 1, BEACH.z + 2.5], wait: 9 },
+      { p: [BEACH.x + 10, BEACH.z - 1.5], look: [BEACH.x - 10, BEACH.y, BEACH.z + 60], wait: 11 },
+      { p: [BEACH.x + 3, BEACH.z - 7], look: [BEACH.x - 4, BEACH.y + 1.6, BEACH.z + 2], wait: 9 },
+    ],
+  },
+  {
+    name: '아를의 붉은 포도밭', sub: "La Vigne rouge · 1888", hour: 17.6, spawn: [VINE.x + 15, VINE.z + 1.2], face: [VINE.x - 10, VINE.z], pitch: -0.02, dist: 6,
+    bound: circle(VINE.x, VINE.z, 20),
+    tour: [
+      { p: [VINE.x + 15, VINE.z + 1.2], look: FAR(-0.95, 0.12, 0.0), wait: 11 },
+      { p: [VINE.x + 3, VINE.z - 1.2], look: [VINE.x - 7, terrainH(VINE.x, VINE.z) + 1, VINE.z + 5], wait: 9 },
+      { p: [VINE.x - 9, VINE.z + 1.2], look: FAR(-0.9, 0.2, 0.3), wait: 10 },
+    ],
+  },
+  {
+    name: '양귀비 들판', sub: "Champ de coquelicots · 1890", hour: 11, spawn: [POPPY.x - 12, POPPY.z - 6], face: [POPPY.x, POPPY.z], pitch: 0.06, dist: 5.5,
+    bound: circle(POPPY.x, POPPY.z, 16),
+    tour: [
+      { p: [POPPY.x - 12, POPPY.z - 6], look: [POPPY.x, terrainH(POPPY.x, POPPY.z) + 0.5, POPPY.z], wait: 10 },
+      { p: [POPPY.x - 2, POPPY.z + 3], look: [POPPY.x + 6, terrainH(POPPY.x + 6, POPPY.z + 6) + 0.4, POPPY.z + 6], wait: 10 },
+      { p: [POPPY.x + 8, POPPY.z - 4], look: [0, 14, 0], wait: 10 },
+    ],
+  },
+  {
+    name: '코르드빌의 초가집', sub: "Chaumes de Cordeville · 1890", hour: 15, spawn: [COT.x + 2, COT.z + 15], face: [COT.x, COT.z - 5], pitch: -0.05, dist: 6.5,
+    bound: circle(COT.x, COT.z + 5, 18),
+    tour: [
+      { p: [COT.x + 2, COT.z + 15], look: [COT.x, terrainH(COT.x, COT.z) + 4, COT.z - 6], wait: 11 },
+      { p: [COT.x - 6, COT.z + 5], look: [COT.x - 9, terrainH(COT.x - 9, COT.z - 5) + 4, COT.z - 5], wait: 9 },
+      { p: [COT.x + 7, COT.z + 4], look: [COT.x + 12, terrainH(COT.x + 12, COT.z - 4) + 4, COT.z - 4], wait: 9 },
+      { p: [COT.x + 1, COT.z + 9], look: FAR(0.1, 0.5, -0.86), wait: 10 },
+    ],
+  },
 ];
 
-const PATCH_OF = ['plaza', 'hill', 'wheat', 'sun', 'bridge', 'rhone', 'plaza', 'wheat', 'olive', 'iris', 'church', 'mill', 'orch', null];
+const PATCH_OF = ['plaza', 'hill', 'wheat', 'sun', 'bridge', 'rhone', 'plaza', 'wheat', 'olive', 'iris', 'church', 'mill', 'orch', null, 'wheat', 'wheat', 'plaza', 'wheat', null, null, null, null, 'vine', 'poppy', 'cot'];
 
 // ---------- 세계 ----------
 const sound = new Sound();
 let W, npcs, player;
 const state = { started: false, hour: 21.5, night: 0, day: 1, dusk: 0, dialog: null, painting: false, help: false, sunflowers: 0, sitting: null, capture: null, si: 0, fading: false, edgeT: -99 };
-const ASMR_SCENE_SEC = 30;
+const ASMR_SCENE_SEC = 15;
 const asmr = { sceneT: 0, on: false, i: 0, phase: 'gaze', wait: 0, yaw: 0, pitch: 0, walked: 0, stuck: 0, t: 0, wake: null };
 
 async function init() {
@@ -312,6 +416,7 @@ addEventListener('keydown', e => {
     if (k === 'ArrowRight') { goScene(state.si + 1); return; }
     if (k === 'Enter') { sound.start(); if (state.tvSoundOn) { sound.setMuted(!sound.muted); toast(sound.muted ? '소리 끔' : '소리 켬'); } else { state.tvSoundOn = true; sound.setMuted(false); toast('소리 켬'); } return; }
   }
+  if (asmr.on && !TV) peek();   // ASMR 중에는 모든 표시가 숨겨져 있고, 아무 키나 누르면 잠깐 나온다
   if (e.repeat && !k.startsWith('Arrow') && !/^Key[WASDQE]$/.test(k) && k !== 'Shift') return;
   if (state.painting) {
     if (k === 'Enter' || k === 'Escape') closePainting();
@@ -320,6 +425,7 @@ addEventListener('keydown', e => {
   }
   // 어디서나: 스테이지 이동 · ASMR · 소리 · 품질
   if (k === 'KeyV') { setClean(!state.clean); return; }
+  if (k === 'KeyF') { toggleFullscreen(); return; }
   if (k === 'KeyN') { scanOn = !scanOn; post.mat.uniforms.uScan.value = scanOn ? 1 : 0; toast(scanOn ? '스캔라인 켬' : '스캔라인 끔'); return; }
   if (k === 'KeyB') { ci = (ci + 1) % CANVAS.length; post.mat.uniforms.uCanvas.value = CANVAS[ci][1]; toast('캔버스 재질: ' + CANVAS[ci][0]); return; }
   const dm = /^(?:Digit|Numpad)([0-9])$/.exec(k);
@@ -356,6 +462,33 @@ $('#paintClose').addEventListener('click', closePainting);
 $('#paintSave').addEventListener('click', savePainting);
 ui.asmrSw.addEventListener('click', e => { e.stopPropagation(); if (state.started) setAsmr(!asmr.on); ui.asmrSw.blur(); });
 
+// ASMR 중 표시를 몇 초 동안 보여 주기
+let peekT = null;
+function peek() {
+  document.body.classList.add('peek'); clearTimeout(peekT);
+  peekT = setTimeout(() => document.body.classList.remove('peek'), 6000);
+}
+addEventListener('pointerdown', () => { if (asmr.on && !TV) peek(); });
+// 전체화면 + 가로 고정 (모바일용 스위치, F 키)
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+async function toggleFullscreen() {
+  const el = document.documentElement;
+  if (fsEl()) {
+    try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) {}
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    return;
+  }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) { toast('이 기기는 전체화면 전환을 지원하지 않아요 · 기기를 가로로 돌리고 "홈 화면에 추가"로 열어 보세요'); return; }
+  try {
+    await req.call(el, { navigationUI: 'hide' });
+    // 가로 고정은 전체화면일 때만 가능 (안드로이드 크롬 등). 안 되는 기기는 조용히 넘어간다
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+  } catch (e) { toast('전체화면으로 전환하지 못했어요'); }
+}
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { ui.fsSw.classList.toggle('on', !!fsEl()); setTimeout(resize, 150); });
+addEventListener('orientationchange', () => setTimeout(resize, 250));
+ui.fsSw.addEventListener('click', e => { e.stopPropagation(); toggleFullscreen(); ui.fsSw.blur(); });
 // V: 그림만 남기고 모든 표시 숨기기
 function setClean(on) {
   state.clean = on;
@@ -507,12 +640,14 @@ function setAsmr(on) {
   if (on) {
     player.h.root.visible = false; asmr.yaw = player.yaw; asmr.pitch = 0;
     tourStart(true);
-    toast('ASMR 모드 · 가만히 두면 그림 속을 알아서 거닙니다 (R로 끄기)');
+    document.body.classList.remove('peek'); clearTimeout(peekT);
+    toast('ASMR 모드 · 아무 키나 누르면 표시가 나옵니다 (R로 끄기)');
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => asmr.wake = w).catch(() => {});
   } else {
     player.h.root.visible = true; player.yaw = asmr.yaw; player.vel.set(0, 0, 0);
     cam.yaw = player.yaw + Math.PI; cam.pitch = 0.08; cam.target.set(player.pos.x, player.pos.y + 1.55, player.pos.z);
     if (asmr.wake) { asmr.wake.release().catch(() => {}); asmr.wake = null; }
+    document.body.classList.remove('peek'); clearTimeout(peekT);
     toast('직접 걷기 모드');
   }
 }
@@ -520,7 +655,7 @@ function tourStart(fromHere) {
   const tour = SCENES[state.si].tour;
   asmr.i = 0; asmr.stuck = 0; asmr.walked = 0; asmr.sceneT = 0;
   if (fromHere && Math.hypot(player.pos.x - tour[0].p[0], player.pos.z - tour[0].p[1]) > 1) asmr.phase = 'walk';
-  else { asmr.phase = 'gaze'; asmr.wait = tour[0].wait * 0.6; }
+  else { asmr.phase = 'gaze'; asmr.wait = tour[0].wait * 0.35; }
   if (!fromHere) { const l = tour[0].look; asmr.yaw = Math.atan2(l[0] - player.pos.x, l[2] - player.pos.z); asmr.pitch = 0; }
 }
 const eye = new THREE.Vector3(), lookP = new THREE.Vector3();
@@ -529,13 +664,13 @@ function updateAsmr(dt) {
   if (!(asmr.i >= 0 && asmr.i < tour.length)) asmr.i = 0;
   const stop = tour[asmr.i];
   asmr.t += dt;
-  // 그림마다 30초씩 머문 뒤 다음 그림으로
+  // 그림마다 15초씩 머문 뒤 다음 그림으로
   asmr.sceneT += dt;
   if (asmr.sceneT >= ASMR_SCENE_SEC) { asmr.sceneT = -99; goScene(state.si + 1); }
   let moving = 0;
   if (asmr.phase === 'walk') {
     const dx = stop.p[0] - p.x, dz = stop.p[1] - p.z, d = Math.hypot(dx, dz);
-    if (d < 0.35 || asmr.stuck > 2.5) { asmr.phase = 'gaze'; asmr.wait = stop.wait * 0.6; asmr.stuck = 0; }
+    if (d < 0.35 || asmr.stuck > 2.5) { asmr.phase = 'gaze'; asmr.wait = stop.wait * 0.35; asmr.stuck = 0; }
     else {
       const sp = Math.min(1.05, 0.25 + d * 0.5);
       const ox = p.x, oz = p.z;

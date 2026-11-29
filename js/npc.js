@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeHuman } from './human.js';
-import { riverX } from './world.js';
+import { riverX, NCAFE, VINE } from './world.js';
 
 const VILLAGE = ['plz_n', 'plz_s', 'plz_e', 'plz_w', 'plz_ne', 'plz_nw', 'plz_se', 'plz_sw', 'n1', 'n2', 'ch', 's1', 's2', 'wst1', 'wst2', 'e1', 'e2'];
 const PLAZA = ['plz_n', 'plz_s', 'plz_e', 'plz_w', 'plz_ne', 'plz_nw', 'plz_se', 'plz_sw'];
@@ -116,6 +116,23 @@ export const NPC_DEFS = [
     day: null, night: { kind: 'seat', seat: 'cafe5' },
     lines: { night: ['음악 소리 들리세요? 아코디언이에요.', '가스등 아래서 보면 모든 게 금빛이에요.'] },
   },
+  // --- 밤의 카페 (실내): 늘 같은 자리 ---
+  ...[['nc0', { coat: '#3a4a3a', pants: '#3a3a40', hat: 'bowler', hair: '#3a2a20' }, '늦은 손님', ['이 시간엔 갈 곳이 여기뿐이지요.', '저 등불 좀 보시오. 눈이 다 시릴 지경이오.']],
+      ['nc3', { coat: '#5a3a2a', pants: '#4a4a3a', hat: 'cap', hatColor: '#3a3a3a', hair: '#5a4a3a', beard: '#5a4a3a' }, '졸고 있는 손님', ['…음? 아, 잠깐 눈만 붙인 거요.']],
+      ['nc7', { dress: '#3a5a4a', hat: 'bun', hair: '#6a3a20', skin: '#eac0a0' }, '구석의 여인', ['붉은 벽에 초록 천장이라니, 정신이 아찔하지 않아요?']],
+      ['nc8', { coat: '#6a4a6a', pants: '#3a3a4a', hat: 'bowler', hair: '#2a2a2a' }, '구석의 신사', ['당구 한 판 어떻소? …농담이오, 난 이미 취했소.']]]
+    .map(([seat, look, name, lines]) => ({ name, look, day: { kind: 'seat', seat }, night: { kind: 'seat', seat }, lines: { day: lines, night: lines } })),
+  {
+    name: '카페 주인 지누', look: { coat: '#f0ece0', coatLong: true, pants: '#f0ece0', shirt: '#f0ece0', hair: '#3a2a20', beard: null, skin: '#e8c0a0' },
+    day: { kind: 'stand', at: [NCAFE.x + 0.55, NCAFE.z + 0.2], face: 0.4, y: NCAFE.y }, night: { kind: 'stand', at: [NCAFE.x + 0.55, NCAFE.z + 0.2], face: 0.4, y: NCAFE.y },
+    lines: { day: ['밤새 문을 엽니다. 갈 곳 없는 사람들이 여기서 아침을 기다리지요.'], night: ['밤새 문을 엽니다. 갈 곳 없는 사람들이 여기서 아침을 기다리지요.', '당신이 사흘 밤을 새워 이 방을 그렸다지요? 벽이 그렇게 붉은 줄은 나도 몰랐소.'] },
+  },
+  // --- 붉은 포도밭의 일꾼들 ---
+  ...[['#3a5a9a', '포도 따는 여인', 0], ['#2a2a3a', '포도 따는 여인', 1], ['#5a7ab8', '포도밭 일꾼', 2]].map(([c, name, i]) => ({
+    name, look: i === 2 ? { coat: c, pants: '#6a5a3a', hat: 'straw', hair: '#4a3a2a', skin: '#d8a078' } : { dress: c, hat: 'bonnet', hair: '#4a3020', skin: '#e0aa88' },
+    day: { kind: 'work', area: [VINE.x - 12 + i * 6, VINE.x - 4 + i * 8, VINE.z - 8, VINE.z + 8] }, night: null,
+    lines: { day: ['해가 지기 전에 한 바구니만 더 따야 해요.', '저녁 햇빛에 잎이 온통 포도주처럼 붉지요?'] },
+  })),
   {
     name: '야간 순찰 경관', look: { coat: '#1e2a4a', coatLong: true, pants: '#1e2a4a', hat: 'kepi', hatColor: '#1e2a4a', beard: '#3a2a1a', hair: '#3a2a1a', lantern: true },
     day: null, night: { kind: 'patrol', path: [[0, -40], [0, -12], [-12, 0], [-45, 0], [-12, 0], [0, 12], [0, 40], [0, 12], [12, 0], [50, 0], [12, 0], [0, -12]], wait: 1 },
@@ -259,7 +276,7 @@ export class NPCs {
         if (n.mode === 'idle' && dp < 6) lookYaw = angDiff(Math.atan2(dxp, dzp), n.yaw);
         if (n.wait <= 0 && ['wander', 'work', 'patrol'].includes(n.beh.kind)) this.next(n);
       }
-      const ground = n.mode === 'sit' ? 0 : W.support(n.pos.x, n.pos.z, 0.5);
+      const ground = n.mode === 'sit' ? 0 : W.support(n.pos.x, n.pos.z, (n.beh && n.beh.y != null ? n.beh.y : 0) + 0.5);
       n.pos.y = n.mode === 'sit' ? 0 : ground;
       n.h.root.position.set(n.pos.x, n.mode === 'sit' ? (n.seatH - 0.5) * 0 + 0 : ground, n.pos.z);
       if (n.mode === 'sit') { n.h.root.position.y = n.seatH - 0.5 - 0.02 + 0; }
