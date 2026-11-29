@@ -1,0 +1,731 @@
+import * as THREE from 'three';
+import { buildWorld, U, terrainH, riverX, isStreet, isSunflower, isWheat, HILL, MILL, IRIS, ORCH, ROOM } from './world.js';
+import { makeSky, makeSkyStrokes } from './sky.js';
+import { makePost } from './post.js';
+import { makeHuman } from './human.js';
+import { NPCs, lerpAng, angDiff } from './npc.js';
+import { Sound } from './audio.js';
+
+const $ = s => document.querySelector(s);
+const ui = {
+  start: $('#start'), startMsg: $('#startMsg'), place: $('#place'), placeName: $('#placeName'), placeSub: $('#placeSub'),
+  clock: $('#clock'), prompt: $('#prompt'), dialog: $('#dialog'), dName: $('#dName'), dText: $('#dText'), help: $('#help'),
+  bag: $('#bag'), toast: $('#toast'), paint: $('#painting'), paintImg: $('#paintImg'), paintTitle: $('#paintTitle'), hint: $('#hint'),
+  fade: $('#fade'), scenes: $('#scenes'), asmrSw: $('#asmrSwitch'),
+};
+
+// ---------- 렌더러 ----------
+const canvas = $('#c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const QUALITY = [{ name: '낮음', pr: 0.8, shadow: false }, { name: '보통', pr: 1.25, shadow: true }, { name: '높음', pr: 2, shadow: true }];
+let qi = 1;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 900);
+scene.fog = new THREE.Fog(0xaabbd0, 70, 340);
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+rt.depthTexture = new THREE.DepthTexture(1, 1);
+const rtOld = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });   // 전환용: 이전 그림 한 장
+const post = makePost();
+post.mat.uniforms.tColor.value = rt.texture; post.mat.uniforms.tDepth.value = rt.depthTexture; post.mat.uniforms.tOld.value = rtOld.texture;
+let paintT = 1, lastPaintMode = -1, scanOn = false;
+function resize() {
+  const pr = Math.min(window.devicePixelRatio, QUALITY[qi].pr);
+  renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false);
+  const w = Math.floor(innerWidth * pr), h = Math.floor(innerHeight * pr);
+  rt.setSize(w, h); rtOld.setSize(w, h); post.mat.uniforms.uRes.value.set(w, h);
+  post.mat.uniforms.uStroke.value = 0.034; post.mat.uniforms.uKuwa.value = 1.25 * pr;
+  post.mat.uniforms.uPr.value = pr;
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+// 캔버스 재질 강도 (B 키)
+const CANVAS = [['끔', 0], ['약하게', 0.5], ['보통', 1], ['진하게', 1.5]];
+let ci = 2;
+addEventListener('resize', resize);
+
+// ---------- 빛 ----------
+const hemi = new THREE.HemisphereLight(0x9fb4e8, 0x6a5a30, 1.2); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.6); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
+const sky = makeSky(); scene.add(sky.mesh);
+const skyStrokes = makeSkyStrokes(sky.mat.uniforms); scene.add(skyStrokes);
+
+// ---------- 그림별 스테이지 ----------
+// 각 스테이지 = 원작 한 점. spawn/face: 원작 구도에 가까운 시작점, bound: 걸어 다닐 수 있는 범위, tour: ASMR 자동 감상 동선
+const FAR = (x, y, z) => [x * 300, y * 300, z * 300];
+const rb = z => riverX(z) - 12.6; // 강변 산책로
+const circle = (cx, cz, r) => p => { const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (d > r) { p.x = cx + dx / d * r; p.z = cz + dz / d * r; return true; } return false; };
+const SCENES = [
+  {
+    name: '밤의 카페 테라스', sub: 'Terrasse du café le soir · 1888', hour: 21.5, spawn: [0.5, -8.2], face: [13, -13.2], pitch: 0.02, dist: 5.2,
+    bound: circle(6, -5, 18),
+    tour: [
+      { p: [0.5, -8.2], look: [12, 2.2, -14.5], wait: 9 },
+      { p: [5.2, -10.0], look: [12, 3.2, -15.5], wait: 6 },
+      { p: [11.5, -10.1], look: [12, 1.3, -15.5], wait: 9 },
+      { p: [17.6, -9.6], look: [9, 1.6, -14.5], wait: 7 },
+      { p: [15, -4], look: FAR(0.1, 0.5, -0.86), wait: 9 },
+      { p: [4.2, -3.2], look: [0, 1.6, 0], wait: 6 },
+      { p: [-4.5, -7.5], look: [12, 2.6, -14.5], wait: 10 },
+    ],
+  },
+  {
+    name: '별이 빛나는 밤', sub: 'La Nuit étoilée · 1889', hour: 22.5, spawn: [HILL.x + 9, HILL.z + 13], face: [0, -72], pitch: -0.1, dist: 6.5,
+    bound: circle(HILL.x + 4, HILL.z + 8, 22),
+    tour: [
+      { p: [HILL.x + 9, HILL.z + 13], look: [0, 22, -78], wait: 12 },
+      { p: [HILL.x + 13, HILL.z + 6], look: FAR(0.12, 0.42, -0.9), wait: 12 },
+      { p: [HILL.x + 4, HILL.z + 15], look: FAR(0.6, 0.55, -0.6), wait: 11 },
+      { p: [HILL.x - 3, HILL.z + 13], look: [HILL.x - 6, 22, HILL.z + 4], wait: 8 },
+      { p: [HILL.x + 2, HILL.z + 16], look: [10, 14, -60], wait: 12 },
+    ],
+  },
+  {
+    name: '사이프러스가 있는 밀밭', sub: 'Champ de blé avec cyprès · 1889', hour: 14.5, spawn: [0.3, 63], face: [-1, 100], pitch: 0.0, dist: 6,
+    bound: circle(0, 94, 37),
+    tour: [
+      { p: [0.3, 63], look: [-4, 7, 90], wait: 9 },
+      { p: [0, 80], look: [-30, 2, 80], wait: 8 },
+      { p: [0.5, 96], look: [10, 16, 112], wait: 10 },
+      { p: [-0.5, 112], look: [26, 2, 104], wait: 7 },
+      { p: [0, 124], look: [0, 22, 0], wait: 10 },
+    ],
+  },
+  {
+    name: '해바라기', sub: 'Tournesols · 1888', hour: 9.5, spawn: [89.5, 0], face: [120, -3], pitch: 0.0, dist: 5.5,
+    bound: circle(116, -2, 31),
+    tour: [
+      { p: [89.5, 0.5], look: [100, 1.6, -8], wait: 8 },
+      { p: [102, 0], look: [112, 1.5, 9], wait: 9 },
+      { p: [116, -0.5], look: [128, 1.6, -10], wait: 9 },
+      { p: [130, 0.3], look: FAR(0.6, 0.45, 0.4), wait: 8 },
+      { p: [140, 0], look: [110, 4, 0], wait: 10 },
+    ],
+  },
+  {
+    name: '랑글루아 다리', sub: 'Le Pont de Langlois · 1888', hour: 11, spawn: [59.5, 15.5], face: [riverX(0), -1], pitch: 0.0, dist: 6,
+    bound: circle(riverX(0) - 3, 3, 24),
+    tour: [
+      { p: [59.5, 15.5], look: [riverX(0), 3, 0], wait: 10 },
+      { p: [62.2, 9.5], look: [riverX(10) - 7, 0.4, 10.5], wait: 8 },
+      { p: [61.6, 0.6], look: [riverX(0), 4.5, 0], wait: 6 },
+      { p: [riverX(0) - 1, 0.9], look: [riverX(-60), -0.8, -60], wait: 11 },
+      { p: [riverX(0) + 9.5, 0], look: [110, 3, -8], wait: 8 },
+      { p: [riverX(0) + 1, -0.9], look: [riverX(50), -0.8, 50], wait: 10 },
+    ],
+  },
+  {
+    name: '론 강의 별이 빛나는 밤', sub: 'Nuit étoilée sur le Rhône · 1888', hour: 23, spawn: [rb(38), 38], face: [riverX(6) - 4, 6], pitch: -0.04, dist: 6,
+    bound: p => { let c = false; const z = Math.max(-47, Math.min(47, p.z)); if (z !== p.z) { p.z = z; c = true; } const x0 = riverX(p.z) - 24, x1 = riverX(p.z) - 7.4; if (p.x < x0) { p.x = x0; c = true; } if (p.x > x1) { p.x = x1; c = true; } return c; },
+    tour: [
+      { p: [rb(38), 38], look: [riverX(8) - 2, 0.5, 8], wait: 11 },
+      { p: [rb(20), 20], look: [riverX(26) - 3, -0.8, 26], wait: 9 },
+      { p: [rb(4) - 2, 5], look: FAR(0.75, 0.45, -0.45), wait: 11 },
+      { p: [rb(-10), -10], look: [riverX(-16) - 4, -0.8, -16], wait: 9 },
+      { p: [rb(-34), -34], look: [riverX(0), 3, 0], wait: 11 },
+    ],
+  },
+  {
+    name: '노란 집', sub: 'La Maison jaune · 1888', hour: 13, spawn: [5.5, 5.5], face: [22, 11], pitch: 0.0, dist: 6,
+    bound: circle(6, 4, 18),
+    tour: [
+      { p: [5.5, 5.5], look: [23, 4.5, 11.5], wait: 10 },
+      { p: [13.5, 8], look: [19, 3, 13], wait: 8 },
+      { p: [14.5, 13.5], look: [18.6, 1.6, 11.5], wait: 7 },
+      { p: [6, 12.5], look: FAR(0.5, 0.5, 0.3), wait: 8 },
+      { p: [-3.5, 4], look: [0, 1.8, 0], wait: 7 },
+      { p: [-6, 9], look: [23, 6, 8], wait: 10 },
+    ],
+  },
+  {
+    name: '까마귀가 나는 밀밭', sub: 'Champ de blé aux corbeaux · 1890', hour: 17.9, spawn: [0.4, 100], face: [-14, 122], pitch: 0.0, dist: 6,
+    bound: circle(0, 108, 27),
+    tour: [
+      { p: [0.4, 100], look: [4, 12, 98], wait: 10 },
+      { p: [-0.4, 112], look: FAR(-0.9, 0.12, 0.25), wait: 11 },
+      { p: [0.6, 124], look: [-6, 13, 100], wait: 10 },
+      { p: [0, 108], look: [30, 3, 118], wait: 9 },
+    ],
+  },
+  {
+    name: '올리브 나무', sub: 'Les Oliviers · 1889', hour: 15, spawn: [-86, 3.5], face: [-112, 12], pitch: 0.0, dist: 6,
+    bound: circle(-100, 8, 28),
+    tour: [
+      { p: [-86, 3.5], look: [-108, 5, 20], wait: 10 },
+      { p: [-83.5, 12.5], look: [-78, 1.3, 9.6], wait: 8 },
+      { p: [-97, 2.5], look: FAR(-0.8, 0.22, -0.55), wait: 10 },
+      { p: [-110, -2.5], look: [-118, 4, -22], wait: 9 },
+      { p: [-103, 3], look: [-100, 5, 32], wait: 9 },
+    ],
+  },
+  {
+    name: '붓꽃', sub: 'Les Iris · 1889', hour: 10, spawn: [IRIS.x - 10.5, IRIS.z + 4], face: [IRIS.x, IRIS.z], pitch: 0.12, dist: 4.5,
+    bound: circle(IRIS.x, IRIS.z, 14),
+    tour: [
+      { p: [IRIS.x - 10.5, IRIS.z + 4], look: [IRIS.x - 3, 0.5, IRIS.z], wait: 9 },
+      { p: [IRIS.x - 5, IRIS.z + 7.5], look: [IRIS.x + 1, 0.4, IRIS.z + 1], wait: 9 },
+      { p: [IRIS.x + 6, IRIS.z + 7], look: [IRIS.x + 2, 0.4, IRIS.z - 1], wait: 9 },
+      { p: [IRIS.x + 11, IRIS.z - 1], look: [IRIS.x - 2, 0.5, IRIS.z], wait: 9 },
+      { p: [IRIS.x + 2, IRIS.z - 7.5], look: [IRIS.x - 3, 0.5, IRIS.z + 2], wait: 9 },
+    ],
+  },
+  {
+    name: '오베르의 교회', sub: "L'Église d'Auvers-sur-Oise · 1890", hour: 16, spawn: [-3, -56.5], face: [0.5, -80], pitch: -0.12, dist: 6.5,
+    bound: circle(0, -63, 13),
+    tour: [
+      { p: [-3, -56.5], look: [0, 13, -79], wait: 11 },
+      { p: [4.5, -62], look: [0, 24, -77.5], wait: 9 },
+      { p: [6.5, -69.5], look: [0, 7, -78], wait: 8 },
+      { p: [-6.5, -68], look: [0, 17, -80], wait: 9 },
+      { p: [0, -59], look: FAR(0, 0.55, -0.84), wait: 10 },
+    ],
+  },
+  {
+    name: '물랭 드 라 갈레트', sub: 'Le Moulin de la Galette · 1886', hour: 13, spawn: [MILL.x + 5, MILL.z + 17], face: [MILL.x, MILL.z], pitch: -0.14, dist: 6.5,
+    bound: circle(MILL.x, MILL.z + 6, 22),
+    tour: [
+      { p: [MILL.x + 5, MILL.z + 17], look: [MILL.x, terrainH(MILL.x, MILL.z) + 8, MILL.z], wait: 11 },
+      { p: [MILL.x - 8, MILL.z + 12], look: [MILL.x, terrainH(MILL.x, MILL.z) + 9, MILL.z + 2], wait: 10 },
+      { p: [MILL.x + 11, MILL.z + 7], look: [MILL.x, terrainH(MILL.x, MILL.z) + 7, MILL.z], wait: 9 },
+      { p: [MILL.x + 7, MILL.z + 19], look: [0, 14, -20], wait: 11 },
+    ],
+  },
+  {
+    name: '꽃 피는 아몬드 나무', sub: 'Amandier en fleurs · 1890', hour: 10.5, spawn: [ORCH.x + 2.5, ORCH.z + 12], face: [ORCH.x, ORCH.z], pitch: -0.2, dist: 5.5,
+    bound: circle(ORCH.x, ORCH.z, 16),
+    tour: [
+      { p: [ORCH.x + 2.5, ORCH.z + 12], look: [ORCH.x, terrainH(ORCH.x, ORCH.z) + 4, ORCH.z], wait: 10 },
+      { p: [ORCH.x + 1.6, ORCH.z + 1.8], look: [ORCH.x + 0.5, terrainH(ORCH.x, ORCH.z) + 6, ORCH.z + 0.5], wait: 12 },
+      { p: [ORCH.x - 5, ORCH.z - 3.5], look: [ORCH.x - 8, terrainH(ORCH.x, ORCH.z) + 4.5, ORCH.z - 1], wait: 10 },
+      { p: [ORCH.x + 5.5, ORCH.z - 4], look: FAR(0.3, 0.7, -0.6), wait: 10 },
+    ],
+  },
+  {
+    name: '아를의 침실', sub: 'La Chambre à Arles · 1888', hour: 11, spawn: [ROOM.x - 0.55, ROOM.z + 2.2], spawnY: ROOM.y, face: [ROOM.x + 0.1, ROOM.z - 2.8], pitch: 0.16, dist: 2.3,
+    bound: p => { const x = Math.max(ROOM.x - 1.75, Math.min(ROOM.x + 1.75, p.x)), z = Math.max(ROOM.z - 2.45, Math.min(ROOM.z + 2.45, p.z)); const c = x !== p.x || z !== p.z; p.x = x; p.z = z; return c; },
+    tour: [
+      { p: [ROOM.x - 0.55, ROOM.z + 2.3], look: [ROOM.x + 0.25, ROOM.y + 1.25, ROOM.z - 2.8], wait: 13 },
+      { p: [ROOM.x - 0.75, ROOM.z + 0.4], look: [ROOM.x + 1.4, ROOM.y + 0.75, ROOM.z - 0.9], wait: 9 },
+      { p: [ROOM.x - 0.5, ROOM.z - 1.5], look: [ROOM.x + 0.2, ROOM.y + 1.7, ROOM.z - 2.8], wait: 10 },
+      { p: [ROOM.x - 0.6, ROOM.z - 0.6], look: [ROOM.x + 2.1, ROOM.y + 1.7, ROOM.z - 1.3], wait: 9 },
+      { p: [ROOM.x - 0.9, ROOM.z + 1.2], look: [ROOM.x - 1.5, ROOM.y + 0.9, ROOM.z - 2.1], wait: 9 },
+    ],
+  },
+];
+
+const PATCH_OF = ['plaza', 'hill', 'wheat', 'sun', 'bridge', 'rhone', 'plaza', 'wheat', 'olive', 'iris', 'church', 'mill', 'orch', null];
+
+// ---------- 세계 ----------
+const sound = new Sound();
+let W, npcs, player;
+const state = { started: false, hour: 21.5, night: 0, day: 1, dusk: 0, dialog: null, painting: false, help: false, sunflowers: 0, sitting: null, capture: null, si: 0, fading: false, edgeT: -99 };
+const ASMR_SCENE_SEC = 30;
+const asmr = { sceneT: 0, on: false, i: 0, phase: 'gaze', wait: 0, yaw: 0, pitch: 0, walked: 0, stuck: 0, t: 0, wake: null };
+
+async function init() {
+  await new Promise(r => setTimeout(r, 30));
+  W = buildWorld(scene);
+  npcs = new NPCs(scene, W);
+  // 플레이어 (캐릭터 시트: 밀짚모자, 파란 코트, 황토 바지, 갈색 가방, 붉은 수염)
+  const h = makeHuman({ coat: '#3d64a8', coatLong: true, shirt: '#efe6cf', pants: '#b08038', skin: '#ebbd98', hair: '#c8642a', beard: '#c25a26', hat: 'straw', bag: true, boots: '#5a3a22' });
+  scene.add(h.root);
+  player = { h, pos: new THREE.Vector3(0, 0, 14), vel: new THREE.Vector3(), yaw: Math.PI, vy: 0, grounded: true, speed: 0, lastGround: 0 };
+  h.st.onStep = () => sound.step(surfaceAt(player.pos.x, player.pos.z));
+  SCENES.forEach((s, i) => {
+    const b = document.createElement('button'); b.innerHTML = `<kbd>${i < 9 ? i + 1 : i === 9 ? 0 : '·'}</kbd> ${s.name}`;
+    b.addEventListener('click', e => { e.stopPropagation(); if (state.started) goScene(i); b.blur(); });
+    ui.scenes.appendChild(b);
+  });
+  applyScene(0);
+  window.__v = { player, state, npcs, cam, asmr, SCENES, goScene, setAsmr, W, renderer, bench() { const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 8; i++) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return { ms: (performance.now() - t0) / 8, tris: renderer.info.render.triangles, size: [rt.width, rt.height] }; } };
+  resize();
+  ui.startMsg.textContent = 'Enter 키 또는 클릭으로 그림 속으로 들어가기';
+  ui.start.classList.add('ready');
+  requestAnimationFrame(loop);
+}
+const isNightHour = h => h >= 20.3 || h < 5.6;
+function surfaceAt(x, z) { if (player && player.pos.y > 70) return 'wood'; if (Math.abs(z) < 2.3 && Math.abs(x - riverX(z)) < 11) return 'wood'; return isStreet(x, z) ? 'stone' : 'grass'; }
+
+// 스테이지 적용 (즉시)
+function applyScene(i) {
+  const sc = SCENES[i]; state.si = i;
+  if (state.sitting) { state.sitting.occupant = null; state.sitting = null; }
+  if (state.dialog) closeDialog();
+  state.hour = sc.hour;
+  npcs.isNight = null; npcs.setNight(isNightHour(sc.hour), true);
+  const p = player.pos; p.set(sc.spawn[0], 0, sc.spawn[1]); p.y = sc.spawnY ?? W.support(p.x, p.z, terrainH(p.x, p.z) + 0.6);
+  player.vel.set(0, 0, 0); player.vy = 0; player.grounded = true;
+  player.yaw = Math.atan2(sc.face[0] - p.x, sc.face[1] - p.z);
+  cam.yaw = player.yaw + Math.PI; cam.pitch = sc.pitch ?? 0.05; cam.tdist = cam.dist = sc.dist ?? 6;
+  cam.target.set(p.x, p.y + 1.55, p.z); lastCamInput = now;
+  player.h.root.position.copy(p); player.h.body.rotation.y = player.yaw;
+  [...ui.scenes.children].forEach((b, k) => b.classList.toggle('cur', k === i));
+  // 이 그림의 바닥 붓자국만 켠다
+  const pid = PATCH_OF[i]; for (const id in W.patches) W.patches[id].visible = id === pid;
+  if (asmr.on) tourStart();
+}
+function goScene(i, quiet) {
+  if (state.fading) return;
+  i = (i + SCENES.length) % SCENES.length;
+  if (paintT < 0.35) return;                       // 방금 넘긴 그림이 어느 정도 칠해진 뒤에만
+  keys.clear();
+  // 지금 화면을 한 장 떠 두고, 그 위에 새 그림을 붓질로 칠해 나간다
+  camera.updateMatrixWorld();
+  renderer.setRenderTarget(rtOld); renderer.render(scene, camera); renderer.setRenderTarget(null);
+  applyScene(i);
+  paintT = 0; post.mat.uniforms.uPaint.value = 0;
+  // 전환 방식은 매번 무작위 (직전과 같은 것은 피한다)
+  let pm; do { pm = (Math.random() * 5) | 0; } while (pm === lastPaintMode); lastPaintMode = pm;
+  post.mat.uniforms.uPaintMode.value = pm; post.mat.uniforms.uPaintSeed.value = Math.random() * 10;
+  setTimeout(() => showPlace(SCENES[i]), 900);
+}
+
+// ---------- 입력 ----------
+const keys = new Set();
+let lastCamInput = -10, now = 0;
+const cam = { yaw: 0, pitch: 0.22, dist: 6.2, tdist: 6.2, target: new THREE.Vector3() };
+// e.code(물리 키 위치)를 사용 → 한글 입력 상태에서도 WASD·Space가 동작
+const keyOf = e => {
+  if (e.code === 'NumpadEnter') return 'Enter';
+  if (e.code && e.code.startsWith('Shift')) return 'Shift';
+  if (e.code) return e.code;
+  return e.key === ' ' ? 'Space' : e.key;
+};
+addEventListener('keydown', e => {
+  const k = keyOf(e);
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(k)) e.preventDefault();
+  if (!state.started) { if ((k === 'Enter' || k === 'Space') && W) begin(); return; }
+  if (e.repeat && !k.startsWith('Arrow') && !/^Key[WASDQE]$/.test(k) && k !== 'Shift') return;
+  if (state.painting) {
+    if (k === 'Enter' || k === 'Escape') closePainting();
+    if (k === 'KeyS') savePainting();
+    return;
+  }
+  // 어디서나: 스테이지 이동 · ASMR · 소리 · 품질
+  if (k === 'KeyV') { setClean(!state.clean); return; }
+  if (k === 'KeyN') { scanOn = !scanOn; post.mat.uniforms.uScan.value = scanOn ? 1 : 0; toast(scanOn ? '스캔라인 켬' : '스캔라인 끔'); return; }
+  if (k === 'KeyB') { ci = (ci + 1) % CANVAS.length; post.mat.uniforms.uCanvas.value = CANVAS[ci][1]; toast('캔버스 재질: ' + CANVAS[ci][0]); return; }
+  const dm = /^(?:Digit|Numpad)([0-9])$/.exec(k);
+  if (dm) { const n = dm[1] === '0' ? 9 : +dm[1] - 1; if (n < SCENES.length) goScene(n); return; }
+  if (k === 'BracketRight' || k === 'Tab') { goScene(state.si + (e.shiftKey ? -1 : 1)); return; }
+  if (k === 'BracketLeft' || k === 'Comma') { goScene(state.si - 1); return; }
+  if (k === 'Period') { goScene(state.si + 1); return; }
+  if (k === 'KeyR') { setAsmr(!asmr.on); return; }
+  if (k === 'KeyM') { sound.setMuted(!sound.muted); toast(sound.muted ? '소리 끔' : '소리 켬'); return; }
+  if (k === 'KeyG') { qi = (qi + 1) % QUALITY.length; sun.castShadow = QUALITY[qi].shadow; resize(); toast('그래픽: ' + QUALITY[qi].name); return; }
+  if (asmr.on) { if (k === 'Escape') setAsmr(false); return; }
+  if (k === 'Enter') { e.preventDefault(); onEnter(); return; }
+  if (k === 'Escape') { if (state.dialog) closeDialog(); if (state.help) toggleHelp(); return; }
+  keys.add(k);
+  if (k === 'Space' && !state.dialog) jump();
+  if (k === 'KeyT') skipTime();
+  if (k === 'KeyH') toggleHelp();
+  if (k === 'KeyP') requestPainting('스케치');
+  if (k === 'KeyC') { cam.tdist = cam.tdist > 8 ? 4.2 : cam.tdist > 5 ? 10 : 6.2; }
+});
+addEventListener('keyup', e => keys.delete(keyOf(e)));
+addEventListener('blur', () => keys.clear());
+let drag = null;
+canvas.addEventListener('pointerdown', e => { if (!state.started || asmr.on) return; drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  cam.yaw -= (e.clientX - drag.x) * 0.005; cam.pitch = Math.max(-0.25, Math.min(1.25, cam.pitch + (e.clientY - drag.y) * 0.004));
+  drag = { x: e.clientX, y: e.clientY }; lastCamInput = now;
+});
+canvas.addEventListener('pointerup', () => drag = null);
+canvas.addEventListener('wheel', e => { cam.tdist = Math.max(2.5, Math.min(16, cam.tdist * (1 + e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+ui.start.addEventListener('click', () => { if (W) begin(); });
+$('#paintClose').addEventListener('click', closePainting);
+$('#paintSave').addEventListener('click', savePainting);
+ui.asmrSw.addEventListener('click', e => { e.stopPropagation(); if (state.started) setAsmr(!asmr.on); ui.asmrSw.blur(); });
+
+// V: 그림만 남기고 모든 표시 숨기기
+function setClean(on) {
+  state.clean = on;
+  if (on) { toast('표시 숨김 · V를 다시 누르면 보입니다'); document.body.classList.add('clean'); }
+  else { document.body.classList.remove('clean'); toast('표시 켬'); }
+}
+function begin() {
+  state.started = true; ui.start.classList.add('gone'); sound.start();
+  document.body.classList.add('playing');
+  setTimeout(() => ui.hint.classList.add('fade'), 25000);
+  showPlace(SCENES[state.si]);
+}
+const down = (...ks) => ks.some(k => keys.has(k));
+
+// ---------- 시간 ----------
+function skipTime() {
+  const h = state.hour;
+  let target;
+  if (h >= 5.6 && h < 9.5) target = [12, '한낮'];
+  else if (h >= 9.5 && h < 17.8) target = [18.4, '해질녘'];
+  else if (h >= 17.8 && h < 21) target = [21.5, '별이 빛나는 밤'];
+  else target = [6.5, '이른 아침'];
+  state.hour = target[0];
+  npcs.setNight(isNightHour(state.hour), true);
+  toast(target[1]);
+}
+function fmtHour(h) {
+  const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60);
+  const ap = hh < 12 ? '오전' : '오후', h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${ap} ${h12}:${String(mm).padStart(2, '0')}`;
+}
+const cA = new THREE.Color(), cB = new THREE.Color();
+function lerpHex(a, b, t) { return cA.set(a).lerp(cB.set(b), t).clone(); }
+let dayS = null, duskS = 0; // 장면 전환 시 빛이 부드럽게 바뀌도록
+function updateTime(dt) {
+  // 그림마다 정해진 시간대에 머문다 (T로 바꿀 수 있음)
+  const h = state.hour;
+  const e = Math.sin((h - 6) / 12 * Math.PI);
+  const dayT = THREE.MathUtils.smoothstep(e, -0.12, 0.18);
+  let duskT = Math.exp(-Math.pow(h - 18.6, 2) / 1.2) + 0.7 * Math.exp(-Math.pow(h - 6.2, 2) / 0.9);
+  if (dayS === null) { dayS = dayT; duskS = duskT; }
+  const k = Math.min(1, dt * 1.6);
+  dayS += (dayT - dayS) * k; duskS += (duskT - duskS) * k;
+  state.day = dayS; state.night = 1 - dayS;
+  state.dusk = Math.min(1, duskS) * (1 - state.night * 0.7);
+  const az = (h - 6) / 12 * Math.PI;
+  const sunDir = new THREE.Vector3(Math.cos(az), Math.max(0.05, e) * 0.9 + 0.02, -0.35 - 0.1 * Math.sin(az)).normalize();
+  if (e < 0) sunDir.y = e * 0.9;
+  const moonDir = sky.mat.uniforms.uMoon.value;
+  const n = state.night, d = state.dusk;
+  const horizon = lerpHex('#c8d8e8', '#f0d890', d).lerp(new THREE.Color('#2a3c78'), n);
+  scene.fog.color.copy(horizon);
+  sky.mat.uniforms.uNight.value = n; sky.mat.uniforms.uDusk.value = d; sky.mat.uniforms.uSun.value.copy(sunDir); sky.mat.uniforms.uHorizon.value.copy(horizon);
+  const ldir = state.day > 0.25 ? sunDir : moonDir;
+  sun.color.copy(lerpHex('#fff0d8', '#ffb060', d).lerp(new THREE.Color('#8aa0ff'), n));
+  sun.intensity = THREE.MathUtils.lerp(2.8, 0.55, n) * (state.day > 0.25 ? Math.min(1, 0.3 + state.day) : 1);
+  hemi.color.copy(lerpHex('#a8c0f0', '#f0c890', d).lerp(new THREE.Color('#3a54b0'), n));
+  hemi.groundColor.copy(lerpHex('#7a6a3a', '#8a5a3a', d).lerp(new THREE.Color('#141c40'), n));
+  hemi.intensity = THREE.MathUtils.lerp(1.25, 0.6, n);
+  sun.position.copy(player.pos).addScaledVector(ldir, 140); sun.target.position.copy(player.pos);
+  post.mat.uniforms.uNight.value = n;
+  const icon = n > 0.6 ? '☾' : d > 0.4 ? '◐' : '☀';
+  ui.clock.innerHTML = `<b>${icon}</b> ${fmtHour(h)} <span>T 시간 바꾸기</span>`;
+}
+
+// ---------- 플레이어 ----------
+function jump() {
+  if (state.sitting) { standUp(); return; }
+  if (player.grounded || now - player.lastGround < 0.12) { player.vy = 6.1; player.grounded = false; player.lastGround = -1; }
+}
+function updatePlayer(dt) {
+  const p = player;
+  let f = 0, s = 0, run = keys.has('Shift');
+  if (!state.dialog) {
+    if (down('KeyW')) f += 1; if (down('KeyS')) f -= 1;
+    if (down('KeyD')) s += 1; if (down('KeyA')) s -= 1;
+  }
+  // 방향키 = 마우스와 같은 시점 조작
+  if (down('ArrowLeft', 'KeyQ')) { cam.yaw += 2.0 * dt; lastCamInput = now; }
+  if (down('ArrowRight', 'KeyE')) { cam.yaw -= 2.0 * dt; lastCamInput = now; }
+  if (down('ArrowUp')) { cam.pitch = Math.max(-0.25, cam.pitch - 1.1 * dt); lastCamInput = now; }
+  if (down('ArrowDown')) { cam.pitch = Math.min(1.25, cam.pitch + 1.1 * dt); lastCamInput = now; }
+  if (state.sitting) {
+    if (f || s) standUp();
+    else { p.h.update(dt, { mode: state.sitting.kind === 'ground' ? 'ground' : 'sit', seatH: 0.52 }); return; }
+  }
+  const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+  let mx = fx * f + rx * s, mz = fz * f + rz * s;
+  const ml = Math.hypot(mx, mz);
+  const target = ml > 0 ? (run ? 6.0 : 3.1) : 0;
+  if (ml > 0) { mx /= ml; mz /= ml; p.yaw = lerpAng(p.yaw, Math.atan2(mx, mz), dt * 10); }
+  const acc = p.grounded ? 12 : 4;
+  p.vel.x += ((ml > 0 ? mx * target : 0) - p.vel.x) * Math.min(1, acc * dt);
+  p.vel.z += ((ml > 0 ? mz * target : 0) - p.vel.z) * Math.min(1, acc * dt);
+  p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
+  W.resolve(p.pos, 0.33, p.pos.y);
+  // 이 그림의 무대 밖으로는 나가지 않는다
+  if (SCENES[state.si].bound(p.pos) && ml > 0 && now - state.edgeT > 7) { state.edgeT = now; toast('이 그림의 가장자리예요 · , . 키로 이전·다음 그림으로'); }
+  for (const n of npcs.list) {
+    if (!n.visible) continue;
+    const dx = p.pos.x - n.pos.x, dz = p.pos.z - n.pos.z, d = Math.hypot(dx, dz), R = n.mode === 'sit' ? 0.45 : 0.6;
+    if (d < R && d > 0.001) { p.pos.x = n.pos.x + dx / d * R; p.pos.z = n.pos.z + dz / d * R; }
+  }
+  const sup = W.support(p.pos.x, p.pos.z, p.pos.y);
+  p.vy -= 15 * dt;
+  p.pos.y += p.vy * dt;
+  if (p.pos.y <= sup) {
+    if (!p.grounded && p.vy < -4) sound.thud();
+    if (p.grounded && sup - p.pos.y < 0.5) p.pos.y += (sup - p.pos.y) * Math.min(1, dt * 18);
+    else p.pos.y = sup;
+    if (p.pos.y < sup - 0.02) p.pos.y = sup - 0.02;
+    p.vy = 0; p.grounded = true;
+  } else if (p.pos.y > sup + 0.12) p.grounded = false;
+  else if (p.vy <= 0) { p.pos.y = sup; p.vy = 0; p.grounded = true; }
+  if (p.grounded) p.lastGround = now;
+  p.speed = Math.hypot(p.vel.x, p.vel.z);
+  if (f > 0 && s === 0 && now - lastCamInput > 1.4) cam.yaw = lerpAng(cam.yaw, p.yaw + Math.PI, dt * 1.6);
+  p.h.root.position.copy(p.pos);
+  p.h.body.rotation.y = p.yaw;
+  p.h.update(dt, { mode: !p.grounded ? 'air' : p.speed > 0.4 ? 'walk' : 'idle', speed: p.speed, vy: p.vy, night: state.night });
+}
+function sitOn(seat) {
+  state.sitting = seat; seat.occupant = 'player';
+  player.pos.set(seat.x, seat.kind === 'ground' ? seat.y : seat.y - 0.52, seat.z);
+  player.yaw = seat.th; player.vel.set(0, 0, 0);
+  player.h.root.position.copy(player.pos); player.h.body.rotation.y = player.yaw;
+  if (seat.kind === 'cafe') say('', [state.night > 0.5 ? '노란 가스등 아래 앉았다. 마리가 따뜻한 커피를 내어 준다.' : '테라스에 앉아 커피를 한 잔 시켰다. 광장의 소리가 기분 좋게 들린다.']);
+  else if (seat.view) say('', [state.night > 0.5 ? '마을 위로 별들이 소용돌이친다. 첨탑 너머로 초승달이 빛난다…' : '언덕 위에서 마을이 한눈에 내려다보인다. 밤이 되면 이곳의 하늘이 가장 아름답다고 한다.']);
+  else if (seat.kind === 'ground') say('', ['건초 더미에 기대어 쉬었다. 마른 풀 냄새가 난다.']);
+  if (seat.view) { cam.tdist = 9; cam.pitch = 0.05; cam.yaw = seat.th + Math.PI; }
+}
+function standUp() {
+  const s = state.sitting; if (!s) return;
+  s.occupant = null; state.sitting = null;
+  player.pos.x += Math.sin(s.th) * 0.7; player.pos.z += Math.cos(s.th) * 0.7;
+  player.pos.y = W.support(player.pos.x, player.pos.z, 0.6 + player.pos.y);
+  if (cam.tdist === 9) cam.tdist = 6.2;
+}
+
+// ---------- ASMR: 1인칭 자동 산책 ----------
+function setAsmr(on) {
+  if (asmr.on === on) return;
+  asmr.on = on;
+  document.body.classList.toggle('asmr', on); ui.asmrSw.classList.toggle('on', on);
+  if (state.sitting) standUp();
+  if (state.dialog) closeDialog();
+  keys.clear();
+  if (on) {
+    player.h.root.visible = false; asmr.yaw = player.yaw; asmr.pitch = 0;
+    tourStart(true);
+    toast('ASMR 모드 · 가만히 두면 그림 속을 알아서 거닙니다 (R로 끄기)');
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => asmr.wake = w).catch(() => {});
+  } else {
+    player.h.root.visible = true; player.yaw = asmr.yaw; player.vel.set(0, 0, 0);
+    cam.yaw = player.yaw + Math.PI; cam.pitch = 0.08; cam.target.set(player.pos.x, player.pos.y + 1.55, player.pos.z);
+    if (asmr.wake) { asmr.wake.release().catch(() => {}); asmr.wake = null; }
+    toast('직접 걷기 모드');
+  }
+}
+function tourStart(fromHere) {
+  const tour = SCENES[state.si].tour;
+  asmr.i = 0; asmr.stuck = 0; asmr.walked = 0; asmr.sceneT = 0;
+  if (fromHere && Math.hypot(player.pos.x - tour[0].p[0], player.pos.z - tour[0].p[1]) > 1) asmr.phase = 'walk';
+  else { asmr.phase = 'gaze'; asmr.wait = tour[0].wait * 0.6; }
+  if (!fromHere) { const l = tour[0].look; asmr.yaw = Math.atan2(l[0] - player.pos.x, l[2] - player.pos.z); asmr.pitch = 0; }
+}
+const eye = new THREE.Vector3(), lookP = new THREE.Vector3();
+function updateAsmr(dt) {
+  const p = player.pos, tour = SCENES[state.si].tour;
+  if (!(asmr.i >= 0 && asmr.i < tour.length)) asmr.i = 0;
+  const stop = tour[asmr.i];
+  asmr.t += dt;
+  // 그림마다 30초씩 머문 뒤 다음 그림으로
+  asmr.sceneT += dt;
+  if (asmr.sceneT >= ASMR_SCENE_SEC) { asmr.sceneT = -99; goScene(state.si + 1); }
+  let moving = 0;
+  if (asmr.phase === 'walk') {
+    const dx = stop.p[0] - p.x, dz = stop.p[1] - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.35 || asmr.stuck > 2.5) { asmr.phase = 'gaze'; asmr.wait = stop.wait * 0.6; asmr.stuck = 0; }
+    else {
+      const sp = Math.min(1.05, 0.25 + d * 0.5);
+      const ox = p.x, oz = p.z;
+      p.x += dx / d * sp * dt; p.z += dz / d * sp * dt;
+      W.resolve(p, 0.3, p.y);
+      for (const n of npcs.list) { if (!n.visible) continue; const ex = p.x - n.pos.x, ez = p.z - n.pos.z, ed = Math.hypot(ex, ez); if (ed < 0.8 && ed > 0.001) { p.x = n.pos.x + ex / ed * 0.8; p.z = n.pos.z + ez / ed * 0.8; } }
+      const mv = Math.hypot(p.x - ox, p.z - oz); moving = mv / dt;
+      asmr.stuck = mv < sp * dt * 0.3 ? asmr.stuck + dt : 0;
+      const before = Math.floor(asmr.walked / 0.68); asmr.walked += mv;
+      if (Math.floor(asmr.walked / 0.68) !== before) sound.step(surfaceAt(p.x, p.z));
+      // 걷는 동안은 가는 방향과 다음 볼거리 사이를 바라본다
+      const a = Math.min(1, Math.max(0.25, 1 - d / 9));
+      lookP.set(p.x + dx / d * 8, p.y + 1.5, p.z + dz / d * 8).lerp(new THREE.Vector3(stop.look[0], stop.look[1], stop.look[2]), a * 0.7);
+    }
+  }
+  if (asmr.phase === 'gaze') {
+    asmr.wait -= dt;
+    lookP.set(stop.look[0], stop.look[1], stop.look[2]);
+    if (asmr.wait <= 0) {
+      asmr.i++;
+      if (asmr.i >= tour.length) asmr.i = 0;   // 30초가 되기 전에 다 돌았으면 처음 자리로 다시 걷는다
+      asmr.phase = 'walk';
+    }
+  }
+  const sup = W.support(p.x, p.z, p.y);
+  p.y += (sup - p.y) * Math.min(1, dt * 8);
+  const bob = Math.min(1, moving) * Math.sin(asmr.walked / 0.68 * Math.PI) * 0.028;
+  eye.set(p.x, p.y + 1.62 + bob + Math.sin(asmr.t * 0.9) * 0.006, p.z);
+  const lx = lookP.x - eye.x, ly = lookP.y - eye.y, lz = lookP.z - eye.z;
+  const wantYaw = Math.atan2(lx, lz) + Math.sin(asmr.t * 0.13) * 0.1;
+  const wantPitch = Math.max(-0.5, Math.min(0.75, Math.atan2(ly, Math.hypot(lx, lz)))) + Math.sin(asmr.t * 0.09) * 0.03;
+  // 느긋하게 고개를 돌린다
+  asmr.yaw = lerpAng(asmr.yaw, wantYaw, dt * 0.75);
+  asmr.pitch += (wantPitch - asmr.pitch) * Math.min(1, dt * 0.6);
+  const cp = Math.cos(asmr.pitch);
+  camera.position.copy(eye);
+  camera.lookAt(eye.x + Math.sin(asmr.yaw) * cp, eye.y + Math.sin(asmr.pitch), eye.z + Math.cos(asmr.yaw) * cp);
+  camera.rotateZ(Math.sin(asmr.walked / 0.68 * Math.PI * 0.5) * 0.004 * Math.min(1, moving));
+}
+
+// ---------- 상호작용 ----------
+let focus = null;
+function findFocus() {
+  const p = player.pos, fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+  let best = null, bs = 1e9;
+  const consider = (x, z, r, obj) => {
+    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d > r) return;
+    const facing = d < 0.01 ? 1 : (dx * fx + dz * fz) / d;
+    const score = d - facing * 0.8;
+    if (score < bs) { bs = score; best = obj; }
+  };
+  for (const n of npcs.list) if (n.visible) consider(n.pos.x, n.pos.z, 2.4, { type: 'npc', n, label: `말 걸기 — ${n.name}` });
+  for (const it of W.interact) consider(it.x, it.z, it.r, { type: it.kind, it, label: it.label });
+  for (const id in W.seats) { const s = W.seats[id]; if (!s.occupant) consider(s.x, s.z, 1.3, { type: 'seat', s, label: s.kind === 'cafe' ? '테라스에 앉기' : s.kind === 'chair' ? '의자에 앉기' : s.kind === 'ground' ? '건초 더미에 기대기' : '벤치에 앉기' }); }
+  if (isSunflower(p.x, p.z) && !best) best = { type: 'sunflower', label: '해바라기 한 송이 꺾기' };
+  if (isWheat(p.x, p.z) && !best) best = { type: 'wheat', label: '밀 이삭 만져보기' };
+  return best;
+}
+const LETTERS = [
+  '사랑하는 테오에게 — 나는 별을 볼 때마다 꿈을 꾸게 된다.',
+  '테오에게 — 밤은 낮보다 훨씬 더 생기 있고 풍부한 색을 지니고 있다고 종종 생각한다.',
+  '테오에게 — 위대한 일은 충동으로 되는 것이 아니라, 작은 일들이 차곡차곡 모여 이루어지는 것이다.',
+  '테오에게 — 나는 그림을 꿈꾸고, 그리고 그 꿈을 그린다.',
+  '테오에게 — 노랑은 얼마나 아름다운 색인가! 그것은 태양이다.',
+  '테오에게 — 무언가를 사랑하는 것, 그것이 신을 아는 가장 좋은 길이라고 나는 생각한다.',
+];
+let letterIdx = 0;
+function onEnter() {
+  if (state.dialog) { advanceDialog(); return; }
+  if (state.sitting) { standUp(); return; }
+  const f = focus; if (!f) return;
+  const night = state.night > 0.5;
+  switch (f.type) {
+    case 'npc': {
+      const n = f.n, lines = (night ? n.def.lines.night : n.def.lines.day) || n.def.lines.day || n.def.lines.night;
+      n.talking = true;
+      say(n.name, lines, () => { n.talking = false; });
+      break;
+    }
+    case 'seat': sitOn(f.s); break;
+    case 'fountain': say('', [night ? '물 위에 별빛이 일렁인다. 동전 하나를 던지고 소원을 빌었다.' : '차가운 물로 얼굴을 씻었다. 햇빛이 물방울마다 부서진다.']); sound.pluck(); break;
+    case 'church': sound.bell(); say('', ['뎅— 뎅— 뎅— 종소리가 마을 지붕 위로 퍼져 나간다.']); break;
+    case 'yellowhouse': {
+      const lines = ['노란 집. 친구를 기다리며 방을 해바라기 그림으로 채웠던 곳이다.'];
+      if (state.sunflowers > 0) { lines.push(`가방 속 해바라기 ${state.sunflowers}송이를 꽃병에 꽂았다. 방이 한결 환해졌다.`); state.sunflowers = 0; updateBag(); }
+      else lines.push('「해바라기」 그림(숫자키 4)에서 꽃을 꺾어 오면 꽃병에 꽂을 수 있다.');
+      say('', lines); break;
+    }
+    case 'mailbox': say('편지', [LETTERS[letterIdx++ % LETTERS.length]]); break;
+    case 'windmill': say('', ['풍차가 삐걱이며 천천히 돈다. 언덕 위로 바람이 지나간다.']); break;
+    case 'bridge': say('', [night ? '가로등 불빛이 물 위에 노란 기둥처럼 흔들린다. 별이 강물에 쏟아진 것 같다.' : '도개교 난간에 기대어 강물을 내려다본다. 빨래하는 여인의 콧노래가 들린다.']); break;
+    case 'easel': {
+      const it = f.it; player.yaw = it.th + Math.PI; cam.yaw = it.th; lastCamInput = now;
+      requestPainting('그림'); break;
+    }
+    case 'sunflower':
+      if (state.sunflowers >= 12) say('', ['가방이 해바라기로 가득 찼다. 노란 집 꽃병에 꽂아 두자.']);
+      else { state.sunflowers++; updateBag(); sound.pluck(); toast(`해바라기를 꺾었다 (${state.sunflowers}송이)`); }
+      break;
+    case 'wheat': say('', ['손끝에 닿는 이삭이 따뜻하다. 바람이 불 때마다 밀밭이 금빛으로 일렁인다.']); break;
+  }
+}
+function updateBag() { ui.bag.textContent = state.sunflowers ? `🌻 × ${state.sunflowers}` : ''; ui.bag.classList.toggle('on', state.sunflowers > 0); }
+
+// ---------- 대화 ----------
+let typeT = 0;
+function say(name, lines, onClose) {
+  state.dialog = { name, lines, i: 0, onClose, shown: 0 };
+  ui.dName.textContent = name; ui.dName.style.display = name ? '' : 'none';
+  ui.dialog.classList.add('on'); typeT = 0; ui.dText.textContent = '';
+}
+function advanceDialog() {
+  const d = state.dialog; const full = d.lines[d.i];
+  if (d.shown < full.length) { d.shown = full.length; ui.dText.textContent = full; return; }
+  d.i++;
+  if (d.i >= d.lines.length) closeDialog(); else { d.shown = 0; typeT = 0; ui.dText.textContent = ''; }
+}
+function closeDialog() { const d = state.dialog; state.dialog = null; ui.dialog.classList.remove('on'); d && d.onClose && d.onClose(); }
+function updateDialog(dt) {
+  const d = state.dialog; if (!d) return;
+  const full = d.lines[d.i];
+  if (d.shown < full.length) { typeT += dt * 38; d.shown = Math.min(full.length, Math.floor(typeT)); ui.dText.textContent = full.slice(0, d.shown); }
+  ui.dialog.classList.toggle('done', d.shown >= full.length);
+}
+function toggleHelp() { state.help = !state.help; ui.help.classList.toggle('on', state.help); }
+let toastT = null;
+function toast(msg) { ui.toast.textContent = msg; ui.toast.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => ui.toast.classList.remove('on'), 2600); }
+let placeT = null;
+function showPlace(z) {
+  if (!z) return;
+  ui.placeName.textContent = z.name; ui.placeSub.textContent = z.sub || '';
+  ui.place.classList.add('on'); clearTimeout(placeT); placeT = setTimeout(() => ui.place.classList.remove('on'), 4200);
+}
+
+// ---------- 그림 남기기 ----------
+function requestPainting(title) { state.capture = title; }
+function finishCapture() {
+  const url = renderer.domElement.toDataURL('image/jpeg', 0.92);
+  const tod = state.night > 0.6 ? '밤' : state.dusk > 0.4 ? '해질녘' : state.hour < 11 ? '아침' : '한낮';
+  ui.paintImg.src = url; ui.paintTitle.textContent = `${SCENES[state.si].name}, ${tod}`;
+  state.painting = true; ui.paint.classList.add('on'); keys.clear();
+}
+function closePainting() { state.painting = false; ui.paint.classList.remove('on'); }
+function savePainting() {
+  const a = document.createElement('a'); a.href = ui.paintImg.src; a.download = `vincent-${ui.paintTitle.textContent.replace(/[\s,]+/g, '_')}.jpg`; a.click();
+}
+
+// ---------- 카메라 ----------
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+let titleT = 0;
+function updateCamera(dt) {
+  if (!state.started) {
+    // 타이틀: 밤의 카페 테라스 구도에서 천천히 숨 쉬듯 흔들림
+    titleT += dt;
+    camera.position.set(-3.2 + Math.sin(titleT * 0.11) * 0.8, 1.75 + Math.sin(titleT * 0.17) * 0.08, -6.4 + Math.cos(titleT * 0.09) * 0.5);
+    camera.lookAt(11, 3.4 + Math.sin(titleT * 0.1) * 0.3, -15);
+    return;
+  }
+  cam.dist += (cam.tdist - cam.dist) * Math.min(1, dt * 4);
+  const tgt = tmpA.set(player.pos.x, player.pos.y + (state.sitting ? 1.1 : 1.55), player.pos.z);
+  // 점프할 때는 카메라 높이가 천천히 따라가서 뛰는 게 잘 보이도록
+  const kxz = Math.min(1, dt * 10), ky = Math.min(1, dt * (player.grounded ? 7 : 1.8));
+  cam.target.x += (tgt.x - cam.target.x) * kxz; cam.target.z += (tgt.z - cam.target.z) * kxz; cam.target.y += (tgt.y - cam.target.y) * ky;
+  const cp = Math.cos(cam.pitch);
+  const want = tmpB.set(cam.target.x + Math.sin(cam.yaw) * cp * cam.dist, cam.target.y + Math.sin(cam.pitch) * cam.dist, cam.target.z + Math.cos(cam.yaw) * cp * cam.dist);
+  const t = W.camBlock(cam.target, want);
+  if (t < 1) want.lerpVectors(cam.target, want, Math.max(0.15, t - 0.08));
+  const gy = terrainH(want.x, want.z) + 0.4; if (want.y < gy) want.y = gy;
+  camera.position.copy(want);
+  camera.lookAt(cam.target);
+}
+
+// ---------- 루프 ----------
+let last = performance.now();
+function loop(tm) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (tm - last) / 1000); last = tm; now += dt;
+  U.time.value = now;
+  updateTime(dt);
+  const active = state.started && !state.painting && !state.fading;
+  if (active && !asmr.on) {
+    updatePlayer(dt);
+    focus = state.dialog ? null : findFocus();
+    ui.prompt.innerHTML = focus || state.sitting ? `<kbd>Enter</kbd> ${state.sitting ? '일어나기' : focus.label}` : '';
+    ui.prompt.classList.toggle('on', !!(focus || state.sitting) && !state.dialog);
+    updateDialog(dt);
+  } else ui.prompt.classList.remove('on');
+  npcs.update(dt, player);
+  W.update(dt, now, state);
+  if (state.started && asmr.on) { if (active) updateAsmr(dt); }
+  else updateCamera(dt);
+  sky.mesh.position.copy(camera.position);
+  sky.mat.uniforms.uTime.value = now;
+  post.mat.uniforms.uTime.value = now;
+  if (paintT < 1) { paintT = Math.min(1, paintT + dt / 2.4); post.mat.uniforms.uPaint.value = paintT; }
+  post.mat.uniforms.uNear.value = camera.near; post.mat.uniforms.uFar.value = camera.far;
+  camera.updateMatrixWorld();
+  post.mat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse); post.mat.uniforms.uCamW.value.copy(camera.matrixWorld); post.mat.uniforms.uCamPos.value.copy(camera.position);
+  if (player) sound.update(dt, {
+    day: state.day, night: state.night,
+    cafeDist: player.pos.distanceTo(W.cafePos), riverDist: Math.abs(player.pos.x - riverX(player.pos.z)) - 7, fountDist: Math.hypot(player.pos.x, player.pos.z),
+    open: player.pos.y < 70 && !isStreet(player.pos.x, player.pos.z),
+  });
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(post.scene, post.cam);
+  if (state.capture) { state.capture = null; finishCapture(); }
+}
+init();
