@@ -100,7 +100,7 @@ export function makeSky() {
 }
 
 // ---------- 하늘 붓자국: 돔 위를 소용돌이 따라 흐르는 실제 물감 조각 ----------
-export function makeSkyStrokes(U, count = 13000) {
+export function makeSkyStrokes(U, count = 13000, big = 1) {
   const { alpha, normal } = strokeAtlas();
   const dir = new Float32Array(count * 3), seed = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
@@ -119,8 +119,9 @@ export function makeSkyStrokes(U, count = 13000) {
   g.instanceCount = count;
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, fog: false,
-    uniforms: { uTime: U.uTime, uNight: U.uNight, uDusk: U.uDusk, uSun: U.uSun, uMoon: U.uMoon, uHorizon: U.uHorizon, uStars: U.uStars, tAlpha: { value: alpha }, tNormal: { value: normal } },
+    uniforms: { uTime: U.uTime, uNight: U.uNight, uDusk: U.uDusk, uSun: U.uSun, uMoon: U.uMoon, uHorizon: U.uHorizon, uStars: U.uStars, tAlpha: { value: alpha }, tNormal: { value: normal }, uBig: { value: big } },
     vertexShader: `
+      uniform float uBig;
       attribute vec3 aDir; attribute vec4 aSeed;
       uniform float uTime, uNight; uniform vec3 uSun, uMoon; uniform vec4 uStars[14];
       varying vec2 vUv; varying float vTone, vHalo, vRing, vEl, vSeed; varying vec3 vHaloCol;
@@ -155,7 +156,7 @@ export function makeSkyStrokes(U, count = 13000) {
         halo(p0, uSun, 0.42, 0.085, vec3(1.0,0.90,0.50), 1.0-uNight, T, sc);
         T=normalize(T-p0*dot(T,p0));
         vec3 B=cross(p0,T);
-        float len=0.085*(0.65+0.7*aSeed.y), wid=0.024*(0.8+0.5*aSeed.y);
+        float len=0.085*(0.65+0.7*aSeed.y)*uBig, wid=0.024*(0.8+0.5*aSeed.y)*uBig;
         sc*=smoothstep(-0.05,0.04,p0.y);
         float R=455.0+30.0*aSeed.w;
         vec3 wp=cameraPosition+(p0+(T*position.x*len+B*position.y*wid)*sc)*R;

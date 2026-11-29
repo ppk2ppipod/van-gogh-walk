@@ -158,7 +158,7 @@ class Builder {
     const ctr = Tf((x0 + x1) / 2, y0 + (y1 - y0) * 0.3, (z0 + z1) / 2);
     this.tri(m, a, b, top, ctr); this.tri(m, b, c, top, ctr); this.tri(m, c, d, top, ctr); this.tri(m, d, a, top, ctr);
   }
-  build(group, { uvScale = 3.2, wobble = 0.07, shadow = true, strokes = null, rnd = Math.random, density = 9 } = {}) {
+  build(group, { uvScale = 3.2, wobble = 0.07, shadow = true, strokes = null, rnd = Math.random, density = 9, big = 1 } = {}) {
     for (const [mat, arr] of this.b) {
       const pos = new Float32Array(arr);
       if (wobble > 0) {
@@ -200,7 +200,7 @@ class Builder {
             if (Math.abs(ny) > 0.93) { const an = noise2(x * 0.18, z * 0.18) * 6.283 + (rnd() - 0.5) * 0.7; tx = Math.cos(an); ty = 0; tz = Math.sin(an); }   // 바닥·천장: 흐르는 방향
             else if (rnd() < 0.22) { tx = -nz + (rnd() - 0.5) * 0.4; ty = (rnd() - 0.5) * 0.4; tz = nx + (rnd() - 0.5) * 0.4; }                                  // 가끔 가로 붓질
             else { tx = (rnd() - 0.5) * 0.55; ty = 1; tz = (rnd() - 0.5) * 0.55; }                                                                                // 벽·지붕: 위아래 붓질
-            const len = Math.min(maxLen, (0.55 + rnd() * 0.45) * sc), wid = Math.min(len * 0.45, (0.17 + rnd() * 0.11) * sc);
+            const len = Math.min(maxLen, (0.55 + rnd() * 0.45) * sc * big), wid = Math.min(len * 0.45, (0.17 + rnd() * 0.11) * sc * big);
             strokes.add(x, y, z, nx, ny, nz, tx, ty, tz, len, wid, strokeColor(pal, rnd), (0.008 + rnd() * 0.04) * sc);
           }
         }
@@ -260,7 +260,9 @@ function crossQuad(w, h, n = 3) {
 }
 
 // =====================================================================
-export function buildWorld(scene) {
+export function buildWorld(scene, opt = {}) {
+  // lite(TV 모드): 붓자국·식물 개수를 줄이고 대신 붓을 굵게
+  const LQ = !!opt.lite, DEN = LQ ? 0.38 : 1, BIG = LQ ? 1.6 : 1;
   const W = { colliders: [], seats: {}, interact: [], doors: [], lamps: [], lights: [], anim: [], nightMats: [], zones: [] };
   const root = new THREE.Group(); scene.add(root);
   const r = T.rand(1888);
@@ -799,7 +801,7 @@ export function buildWorld(scene) {
     const L = new THREE.PointLight(0xffefd0, 16, 14, 1.4); L.position.set(R0.x - 0.3, y + 2.5, R0.z + 0.4); root.add(L);
   }
 
-  B.build(root, { strokes: SL.build, rnd: r });
+  B.build(root, { strokes: SL.build, rnd: r, density: 9 * DEN, big: BIG });
 
   // ---------- 나무 ----------
   {
@@ -834,14 +836,14 @@ export function buildWorld(scene) {
     const cym = instanced(cyGeo, cyMat, cyp, { cast: true }); root.add(cym);
     // 나무에 붓자국 입히기 (인스턴스마다 표면 점을 월드로 옮긴다)
     const strokeTrees = (geo, list, pal, per, mode) => {
-      const pts = sampleGeo(geo, per, r), o = new THREE.Object3D(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), nn = new THREE.Vector3();
+      const pts = sampleGeo(geo, Math.round(per * (LQ ? 0.4 : 1)), r), o = new THREE.Object3D(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), nn = new THREE.Vector3();
       for (const it of list) {
         o.position.set(it.x, it.y, it.z); o.rotation.set(0, it.ry || 0, 0); o.scale.set(it.sx ?? it.s ?? 1, it.sy ?? it.s ?? 1, it.sz ?? it.s ?? 1); o.updateMatrix(); nm.getNormalMatrix(o.matrix);
         for (const p of pts) {
           if (r() < 0.25) continue;
           v.set(p[0], p[1], p[2]).applyMatrix4(o.matrix); nn.set(p[3], p[4], p[5]).applyMatrix3(nm).normalize();
-          if (mode === 'flame') SL.trees.add(v.x, v.y, v.z, nn.x, nn.y, nn.z, (r() - 0.5) * 0.9, 1, (r() - 0.5) * 0.9, 0.7 + r() * 0.6, 0.2 + r() * 0.12, strokeColor(pal, r), 0.02 + r() * 0.12);
-          else { const ln = 0.3 + r() * 0.3; SL.trees.add(v.x, v.y, v.z, nn.x, nn.y, nn.z, r() - 0.5, (r() - 0.5) * 0.8, r() - 0.5, ln, ln * (0.42 + r() * 0.2), strokeColor(pal, r), 0.01 + r() * r() * 0.3); }
+          if (mode === 'flame') SL.trees.add(v.x, v.y, v.z, nn.x, nn.y, nn.z, (r() - 0.5) * 0.9, 1, (r() - 0.5) * 0.9, (0.7 + r() * 0.6) * BIG, (0.2 + r() * 0.12) * BIG, strokeColor(pal, r), 0.02 + r() * 0.12);
+          else { const ln = (0.3 + r() * 0.3) * BIG; SL.trees.add(v.x, v.y, v.z, nn.x, nn.y, nn.z, r() - 0.5, (r() - 0.5) * 0.8, r() - 0.5, ln, ln * (0.42 + r() * 0.2), strokeColor(pal, r), 0.01 + r() * r() * 0.3); }
         }
       }
     };
@@ -889,20 +891,21 @@ export function buildWorld(scene) {
   // ---------- 풀 · 밀 · 해바라기 · 붓꽃 ----------
   {
     const grass = [], flowers = [], wheat = [], suns = [], iris = [];
-    for (let i = 0; i < 12000; i++) {
+    for (let i = 0; i < (LQ ? 5000 : 12000); i++) {
       const a = r() * 6.28, d = Math.sqrt(r()) * 165, x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (isStreet(x, z) || isDirtRoad(x, z) || isWheat(x, z) || isSunflower(x, z) || Math.abs(x - riverX(z)) < 9.5) continue;
       if (isVillage(x, z) && r() < 0.85) continue;
       const it = { x, y: terrainH(x, z), z, s: 0.6 + r() * 0.8, ry: r() * 6 };
       (r() < 0.18 ? flowers : grass).push(it);
     }
-    for (let x = -62; x <= 62; x += 1.05) for (let z = 60; z <= 138; z += 1.05) {
+    const wst = LQ ? 1.6 : 1.05, sst = LQ ? 2.0 : 1.45;
+    for (let x = -62; x <= 62; x += wst) for (let z = 60; z <= 138; z += wst) {
       const px = x + (r() - 0.5) * 0.8, pz = z + (r() - 0.5) * 0.8;
       if (!isWheat(px, pz)) continue;
       if (Math.abs(px + 30) < 3 && Math.abs(pz - 78) < 3) continue;
       wheat.push({ x: px, y: terrainH(px, pz) - 0.05, z: pz, s: 0.85 + r() * 0.35, ry: r() * 6 });
     }
-    for (let x = 88; x <= 152; x += 1.45) for (let z = -48; z <= 40; z += 1.45) {
+    for (let x = 88; x <= 152; x += sst) for (let z = -48; z <= 40; z += sst) {
       const px = x + (r() - 0.5) * 0.6, pz = z + (r() - 0.5) * 0.6;
       if (!isSunflower(px, pz)) continue;
       if (Math.hypot(px - 93, pz + 9) < 2.5) continue;
@@ -1028,24 +1031,25 @@ export function buildWorld(scene) {
     for (const id in PATCH) {
       const L = new StrokeLayer();
       for (const [cx, cz, R] of PATCH[id]) {
-        const R2 = R * 1.25, N = Math.round(Math.PI * R2 * R2 * 8.5);
+        const R2 = R * 1.25, N = Math.round(Math.PI * R2 * R2 * 8.5 * DEN);
         for (let i = 0; i < N; i++) {
           const a = r() * 6.283, d = Math.sqrt(r()) * R2;
           if (r() < smooth(R * 0.8, R2, d)) continue;
           const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, dr = Math.abs(x - riverX(z));
           if (dr < 8.3) { // 강물: 물결 방향의 긴 붓질
-            L.add(x, -0.84, z, 0, 1, 0, (r() - 0.5) * 0.3, 0, 1, 0.8 + r() * 0.8, 0.2 + r() * 0.1, strokeColor(waterPal, r), 0.005 + r() * 0.03);
+            L.add(x, -0.84, z, 0, 1, 0, (r() - 0.5) * 0.3, 0, 1, (0.8 + r() * 0.8) * BIG, (0.2 + r() * 0.1) * BIG, strokeColor(waterPal, r), 0.005 + r() * 0.03);
             continue;
           }
           const y = terrainH(x, z), e = 0.6;
           let nx = terrainH(x - e, z) - terrainH(x + e, z), nz = terrainH(x, z - e) - terrainH(x, z + e), ny = 2 * e; const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
-          const street = isStreet(x, z), k = street ? 3 : 1;
+          const street = isStreet(x, z), k = street ? (LQ ? 2 : 3) : 1;
           for (let j = 0; j < k; j++) {
             const sx = x + (j ? (r() - 0.5) * 0.5 : 0), sz = z + (j ? (r() - 0.5) * 0.5 : 0);
             let an, len, wid;
             if (street) { an = r() * 6.283; len = 0.24 + r() * 0.2; wid = len * (0.6 + r() * 0.3); }                         // 자갈: 짧고 통통한 터치
             else if (isWheat(sx, sz)) { an = (r() - 0.5) * 0.5; len = 0.6 + r() * 0.5; wid = 0.18 + r() * 0.1; }               // 밀밭: 가로 결
             else { an = noise2(sx * 0.07, sz * 0.07) * 7 + (r() - 0.5) * 0.6; len = 0.55 + r() * 0.5; wid = 0.18 + r() * 0.12; } // 풀밭: 소용돌이 흐름
+            len *= street && LQ ? 1.35 : BIG; wid *= street && LQ ? 1.35 : BIG;
             W.groundColor(sx, sz, gc).offsetHSL((r() - 0.5) * 0.06, (r() - 0.5) * 0.2, (r() - 0.5) * 0.2);
             if (r() < 0.07) gc.offsetHSL((r() - 0.5) * 0.2, 0.1, (r() - 0.5) * 0.28);
             L.add(sx, j ? terrainH(sx, sz) : y, sz, nx, ny, nz, Math.cos(an), 0, Math.sin(an), len, wid, gc, 0.006 + r() * 0.035);

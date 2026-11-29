@@ -7,6 +7,9 @@ import { NPCs, lerpAng, angDiff } from './npc.js';
 import { Sound } from './audio.js';
 
 const $ = s => document.querySelector(s);
+// TV 모드: 주소에 ?tv 를 붙이거나 스마트TV 브라우저로 접속하면 켜진다 (?tv=0 으로 끄기)
+const _q = new URLSearchParams(location.search);
+const TV = _q.has('tv') ? _q.get('tv') !== '0' : /Web0S|webOS|SMART-TV|SmartTV|Tizen|NetCast|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent);
 const ui = {
   start: $('#start'), startMsg: $('#startMsg'), place: $('#place'), placeName: $('#placeName'), placeSub: $('#placeSub'),
   clock: $('#clock'), prompt: $('#prompt'), dialog: $('#dialog'), dName: $('#dName'), dText: $('#dText'), help: $('#help'),
@@ -23,14 +26,16 @@ let qi = 1;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 900);
 scene.fog = new THREE.Fog(0xaabbd0, 70, 340);
+if (TV) renderer.shadowMap.enabled = false;
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
 rt.depthTexture = new THREE.DepthTexture(1, 1);
 const rtOld = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });   // 전환용: 이전 그림 한 장
-const post = makePost();
+const post = makePost({ lite: TV });
 post.mat.uniforms.tColor.value = rt.texture; post.mat.uniforms.tDepth.value = rt.depthTexture; post.mat.uniforms.tOld.value = rtOld.texture;
 let paintT = 1, lastPaintMode = -1, scanOn = false;
 function resize() {
-  const pr = Math.min(window.devicePixelRatio, QUALITY[qi].pr);
+  // TV: 내부 해상도를 가로 약 960픽셀로 고정해 부담을 줄인다
+  const pr = TV ? Math.min(1, 960 / innerWidth) : Math.min(window.devicePixelRatio, QUALITY[qi].pr);
   renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false);
   const w = Math.floor(innerWidth * pr), h = Math.floor(innerHeight * pr);
   rt.setSize(w, h); rtOld.setSize(w, h); post.mat.uniforms.uRes.value.set(w, h);
@@ -45,12 +50,12 @@ addEventListener('resize', resize);
 
 // ---------- 빛 ----------
 const hemi = new THREE.HemisphereLight(0x9fb4e8, 0x6a5a30, 1.2); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0d0, 2.6); sun.castShadow = true;
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.6); sun.castShadow = !TV;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 const sky = makeSky(); scene.add(sky.mesh);
-const skyStrokes = makeSkyStrokes(sky.mat.uniforms); scene.add(skyStrokes);
+const skyStrokes = TV ? makeSkyStrokes(sky.mat.uniforms, 5200, 1.6) : makeSkyStrokes(sky.mat.uniforms); scene.add(skyStrokes);
 
 // ---------- 그림별 스테이지 ----------
 // 각 스테이지 = 원작 한 점. spawn/face: 원작 구도에 가까운 시작점, bound: 걸어 다닐 수 있는 범위, tour: ASMR 자동 감상 동선
@@ -226,7 +231,8 @@ const asmr = { sceneT: 0, on: false, i: 0, phase: 'gaze', wait: 0, yaw: 0, pitch
 
 async function init() {
   await new Promise(r => setTimeout(r, 30));
-  W = buildWorld(scene);
+  W = buildWorld(scene, { lite: TV });
+  if (TV) W.lights.slice(2).forEach(l => { l.max = 0; l.light.visible = false; });   // 등불은 카페 것만 실제 빛으로
   npcs = new NPCs(scene, W);
   // 플레이어 (캐릭터 시트: 밀짚모자, 파란 코트, 황토 바지, 갈색 가방, 붉은 수염)
   const h = makeHuman({ coat: '#3d64a8', coatLong: true, shirt: '#efe6cf', pants: '#b08038', skin: '#ebbd98', hair: '#c8642a', beard: '#c25a26', hat: 'straw', bag: true, boots: '#5a3a22' });
@@ -241,9 +247,11 @@ async function init() {
   applyScene(0);
   window.__v = { player, state, npcs, cam, asmr, SCENES, goScene, setAsmr, W, renderer, bench() { const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 8; i++) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return { ms: (performance.now() - t0) / 8, tris: renderer.info.render.triangles, size: [rt.width, rt.height] }; } };
   resize();
-  ui.startMsg.textContent = 'Enter 키 또는 클릭으로 그림 속으로 들어가기';
+  ui.startMsg.textContent = TV ? '곧 시작합니다 · 리모컨 확인(OK) 버튼을 누르면 소리가 켜집니다' : 'Enter 키 또는 클릭으로 그림 속으로 들어가기';
   ui.start.classList.add('ready');
   requestAnimationFrame(loop);
+  // TV: 리모컨만으로 볼 수 있게 알아서 시작 → ASMR 자동 감상 + 표시 숨김
+  if (TV) setTimeout(() => { if (!state.started) begin(); }, 3500);
 }
 const isNightHour = h => h >= 20.3 || h < 5.6;
 function surfaceAt(x, z) { if (player && player.pos.y > 70) return 'wood'; if (Math.abs(z) < 2.3 && Math.abs(x - riverX(z)) < 11) return 'wood'; return isStreet(x, z) ? 'stone' : 'grass'; }
@@ -291,12 +299,19 @@ const keyOf = e => {
   if (e.code === 'NumpadEnter') return 'Enter';
   if (e.code && e.code.startsWith('Shift')) return 'Shift';
   if (e.code) return e.code;
+  const kc = { 13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 32: 'Space' }[e.keyCode];
+  if (kc) return kc;
   return e.key === ' ' ? 'Space' : e.key;
 };
 addEventListener('keydown', e => {
   const k = keyOf(e);
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(k)) e.preventDefault();
   if (!state.started) { if ((k === 'Enter' || k === 'Space') && W) begin(); return; }
+  if (TV) {   // 리모컨: ← → 로 그림 넘기기, 확인(OK)으로 소리 켜기/끄기
+    if (k === 'ArrowLeft') { goScene(state.si - 1); return; }
+    if (k === 'ArrowRight') { goScene(state.si + 1); return; }
+    if (k === 'Enter') { sound.start(); if (state.tvSoundOn) { sound.setMuted(!sound.muted); toast(sound.muted ? '소리 끔' : '소리 켬'); } else { state.tvSoundOn = true; sound.setMuted(false); toast('소리 켬'); } return; }
+  }
   if (e.repeat && !k.startsWith('Arrow') && !/^Key[WASDQE]$/.test(k) && k !== 'Shift') return;
   if (state.painting) {
     if (k === 'Enter' || k === 'Escape') closePainting();
@@ -352,6 +367,7 @@ function begin() {
   document.body.classList.add('playing');
   setTimeout(() => ui.hint.classList.add('fade'), 25000);
   showPlace(SCENES[state.si]);
+  if (TV) { setAsmr(true); setClean(true); toast('← → 이전·다음 그림 · 확인(OK) 소리 켜기'); }
 }
 const down = (...ks) => ks.some(k => keys.has(k));
 
@@ -697,7 +713,7 @@ function updateCamera(dt) {
 let last = performance.now();
 function loop(tm) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (tm - last) / 1000); last = tm; now += dt;
+  const dt = Math.min(TV ? 0.12 : 0.05, (tm - last) / 1000); last = tm; now += dt;   // TV는 프레임이 낮아도 시간이 느려지지 않게
   U.time.value = now;
   updateTime(dt);
   const active = state.started && !state.painting && !state.fading;
