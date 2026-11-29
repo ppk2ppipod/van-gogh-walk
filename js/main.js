@@ -12,9 +12,9 @@ const _q = new URLSearchParams(location.search);
 const TV = _q.has('tv') ? _q.get('tv') !== '0' : /Web0S|webOS|SMART-TV|SmartTV|Tizen|NetCast|BRAVIA|AFT[A-Z]/i.test(navigator.userAgent);
 const ui = {
   start: $('#start'), startMsg: $('#startMsg'), place: $('#place'), placeName: $('#placeName'), placeSub: $('#placeSub'),
-  clock: $('#clock'), prompt: $('#prompt'), dialog: $('#dialog'), dName: $('#dName'), dText: $('#dText'), help: $('#help'),
-  bag: $('#bag'), toast: $('#toast'), paint: $('#painting'), paintImg: $('#paintImg'), paintTitle: $('#paintTitle'), hint: $('#hint'),
-  fade: $('#fade'), scenes: $('#scenes'), asmrSw: $('#asmrSwitch'), fsSw: $('#fsSwitch'),
+  prompt: $('#prompt'), dialog: $('#dialog'), dName: $('#dName'), dText: $('#dText'), help: $('#help'),
+  bag: $('#bag'), toast: $('#toast'), paint: $('#painting'), paintImg: $('#paintImg'), paintTitle: $('#paintTitle'),
+  scenes: $('#scenes'), asmrSw: $('#asmrSwitch'), fsSw: $('#fsSwitch'), sbName: $('#sbName'),
 };
 
 // ---------- 렌더러 ----------
@@ -33,15 +33,24 @@ const rtOld = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); 
 const post = makePost({ lite: TV });
 post.mat.uniforms.tColor.value = rt.texture; post.mat.uniforms.tDepth.value = rt.depthTexture; post.mat.uniforms.tOld.value = rtOld.texture;
 let paintT = 1, lastPaintMode = -1, scanOn = false;
+// 가로 고정이 안 되는 기기(아이폰 등): '전체화면·가로' 스위치가 켜져 있고 화면이 세로면, 화면 전체를 90도 돌려 가로로 그린다
+let fsWanted = false;
+function updateRot() {
+  const want = fsWanted && innerHeight > innerWidth, b = document.body;
+  b.classList.toggle('rot', want);
+  b.style.width = want ? innerHeight + 'px' : ''; b.style.height = want ? innerWidth + 'px' : '';
+}
 function resize() {
   // TV: 내부 해상도를 가로 약 960픽셀로 고정해 부담을 줄인다
   const pr = TV ? Math.min(1, 960 / innerWidth) : Math.min(window.devicePixelRatio, QUALITY[qi].pr);
-  renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false);
-  const w = Math.floor(innerWidth * pr), h = Math.floor(innerHeight * pr);
+  updateRot();
+  const rot = document.body.classList.contains('rot'), vw = rot ? innerHeight : innerWidth, vh = rot ? innerWidth : innerHeight;
+  renderer.setPixelRatio(pr); renderer.setSize(vw, vh, false);
+  const w = Math.floor(vw * pr), h = Math.floor(vh * pr);
   rt.setSize(w, h); rtOld.setSize(w, h); post.mat.uniforms.uRes.value.set(w, h);
   post.mat.uniforms.uStroke.value = 0.034; post.mat.uniforms.uKuwa.value = 1.25 * pr;
   post.mat.uniforms.uPr.value = pr;
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = vw / vh; camera.updateProjectionMatrix();
 }
 // 캔버스 재질 강도 (B 키)
 const CANVAS = [['끔', 0], ['약하게', 0.5], ['보통', 1], ['진하게', 1.5]];
@@ -344,14 +353,14 @@ async function init() {
   player = { h, pos: new THREE.Vector3(0, 0, 14), vel: new THREE.Vector3(), yaw: Math.PI, vy: 0, grounded: true, speed: 0, lastGround: 0 };
   h.st.onStep = () => sound.step(surfaceAt(player.pos.x, player.pos.z));
   SCENES.forEach((s, i) => {
-    const b = document.createElement('button'); b.innerHTML = `<kbd>${i < 9 ? i + 1 : i === 9 ? 0 : '·'}</kbd> ${s.name}`;
-    b.addEventListener('click', e => { e.stopPropagation(); if (state.started) goScene(i); b.blur(); });
+    const b = document.createElement('button'); b.textContent = `${i + 1}. ${s.name}`;
+    b.addEventListener('click', e => { e.stopPropagation(); document.body.classList.remove('listopen'); if (state.started) goScene(i); b.blur(); });
     ui.scenes.appendChild(b);
   });
   applyScene(0);
   window.__v = { player, state, npcs, cam, asmr, SCENES, goScene, setAsmr, W, renderer, bench() { const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 8; i++) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return { ms: (performance.now() - t0) / 8, tris: renderer.info.render.triangles, size: [rt.width, rt.height] }; } };
   resize();
-  ui.startMsg.textContent = TV ? '곧 시작합니다 · 리모컨 확인(OK) 버튼을 누르면 소리가 켜집니다' : 'Enter 키 또는 클릭으로 그림 속으로 들어가기';
+  ui.startMsg.textContent = TV ? '곧 시작합니다 · 리모컨 확인(OK) 버튼을 누르면 소리가 켜집니다' : '화면을 누르면 그림 속으로 들어갑니다';
   ui.start.classList.add('ready');
   requestAnimationFrame(loop);
   // TV: 리모컨만으로 볼 수 있게 알아서 시작 → ASMR 자동 감상 + 표시 숨김
@@ -374,6 +383,7 @@ function applyScene(i) {
   cam.target.set(p.x, p.y + 1.55, p.z); lastCamInput = now;
   player.h.root.position.copy(p); player.h.body.rotation.y = player.yaw;
   [...ui.scenes.children].forEach((b, k) => b.classList.toggle('cur', k === i));
+  ui.sbName.textContent = sc.name;
   // 이 그림의 바닥 붓자국만 켠다
   const pid = PATCH_OF[i]; for (const id in W.patches) W.patches[id].visible = id === pid;
   if (asmr.on) tourStart();
@@ -416,7 +426,7 @@ addEventListener('keydown', e => {
     if (k === 'ArrowRight') { goScene(state.si + 1); return; }
     if (k === 'Enter') { sound.start(); if (state.tvSoundOn) { sound.setMuted(!sound.muted); toast(sound.muted ? '소리 끔' : '소리 켬'); } else { state.tvSoundOn = true; sound.setMuted(false); toast('소리 켬'); } return; }
   }
-  if (asmr.on && !TV) peek();   // ASMR 중에는 모든 표시가 숨겨져 있고, 아무 키나 누르면 잠깐 나온다
+  lastInput = now;
   if (e.repeat && !k.startsWith('Arrow') && !/^Key[WASDQE]$/.test(k) && k !== 'Shift') return;
   if (state.painting) {
     if (k === 'Enter' || k === 'Escape') closePainting();
@@ -436,7 +446,13 @@ addEventListener('keydown', e => {
   if (k === 'KeyR') { setAsmr(!asmr.on); return; }
   if (k === 'KeyM') { sound.setMuted(!sound.muted); toast(sound.muted ? '소리 끔' : '소리 켬'); return; }
   if (k === 'KeyG') { qi = (qi + 1) % QUALITY.length; sun.castShadow = QUALITY[qi].shadow; resize(); toast('그래픽: ' + QUALITY[qi].name); return; }
-  if (asmr.on) { if (k === 'Escape') setAsmr(false); return; }
+  if (k === 'KeyH') { toggleHelp(); return; }
+  // 자동 감상이 기본. 걷기·시점·상호작용 키를 누르는 순간 직접 조작으로 바뀐다
+  if (asmr.on) {
+    if (/^(Key[WASDQE]|Arrow.*|Space|Enter|Escape)$/.test(k)) setAsmr(false);
+    else return;
+    if (k === 'Enter' || k === 'Escape') return;
+  }
   if (k === 'Enter') { e.preventDefault(); onEnter(); return; }
   if (k === 'Escape') { if (state.dialog) closeDialog(); if (state.help) toggleHelp(); return; }
   keys.add(k);
@@ -452,7 +468,9 @@ let drag = null;
 canvas.addEventListener('pointerdown', e => { if (!state.started || asmr.on) return; drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', e => {
   if (!drag) return;
-  cam.yaw -= (e.clientX - drag.x) * 0.005; cam.pitch = Math.max(-0.25, Math.min(1.25, cam.pitch + (e.clientY - drag.y) * 0.004));
+  let ddx = e.clientX - drag.x, ddy = e.clientY - drag.y;
+  if (document.body.classList.contains('rot')) [ddx, ddy] = [ddy, -ddx];   // 화면을 돌려 그릴 때는 손가락 방향도 돌린다
+  cam.yaw -= ddx * 0.005; cam.pitch = Math.max(-0.25, Math.min(1.25, cam.pitch + ddy * 0.004));
   drag = { x: e.clientX, y: e.clientY }; lastCamInput = now;
 });
 canvas.addEventListener('pointerup', () => drag = null);
@@ -462,45 +480,60 @@ $('#paintClose').addEventListener('click', closePainting);
 $('#paintSave').addEventListener('click', savePainting);
 ui.asmrSw.addEventListener('click', e => { e.stopPropagation(); if (state.started) setAsmr(!asmr.on); ui.asmrSw.blur(); });
 
-// ASMR 중 표시를 몇 초 동안 보여 주기
-let peekT = null;
-function peek() {
+// 조작부(스위치·그림 넘기기)는 평소에 숨겨져 있고, 화면을 누르면 몇 초 나타난다
+let peekT = null, lastInput = 0;
+function peek(ms = 6000) {
   document.body.classList.add('peek'); clearTimeout(peekT);
-  peekT = setTimeout(() => document.body.classList.remove('peek'), 6000);
+  peekT = setTimeout(() => { if (!document.body.classList.contains('listopen')) document.body.classList.remove('peek'); }, ms);
 }
-addEventListener('pointerdown', () => { if (asmr.on && !TV) peek(); });
-// 전체화면 + 가로 고정 (모바일용 스위치, F 키)
+addEventListener('pointerdown', e => {
+  lastInput = now;
+  if (!state.started || TV) return;
+  if (document.body.classList.contains('listopen') && !e.target.closest('#scenes, #sceneBar')) document.body.classList.remove('listopen');
+  peek();
+});
+$('#sbPrev').addEventListener('click', e => { e.stopPropagation(); goScene(state.si - 1); peek(); });
+$('#sbNext').addEventListener('click', e => { e.stopPropagation(); goScene(state.si + 1); peek(); });
+ui.sbName.addEventListener('click', e => { e.stopPropagation(); document.body.classList.toggle('listopen'); peek(60000); });
+
+// 전체화면 + 가로 (스위치, F 키). 진짜 전체화면·가로 고정을 먼저 시도하고, 안 되는 기기는 화면을 돌려 그린다
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+let realFs = false;
 async function toggleFullscreen() {
   const el = document.documentElement;
-  if (fsEl()) {
+  fsWanted = !fsWanted; ui.fsSw.classList.toggle('on', fsWanted);
+  if (!fsWanted) {
     try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) {}
-    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    return;
+    if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    realFs = false; resize(); return;
   }
   const req = el.requestFullscreen || el.webkitRequestFullscreen;
-  if (!req) { toast('이 기기는 전체화면 전환을 지원하지 않아요 · 기기를 가로로 돌리고 "홈 화면에 추가"로 열어 보세요'); return; }
-  try {
-    await req.call(el, { navigationUI: 'hide' });
-    // 가로 고정은 전체화면일 때만 가능 (안드로이드 크롬 등). 안 되는 기기는 조용히 넘어간다
-    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
-  } catch (e) { toast('전체화면으로 전환하지 못했어요'); }
+  if (req) {
+    try {
+      await req.call(el, { navigationUI: 'hide' }); realFs = true;
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+    } catch (e) {}
+  }
+  setTimeout(resize, 200); resize();
 }
-for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { ui.fsSw.classList.toggle('on', !!fsEl()); setTimeout(resize, 150); });
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => {
+  if (realFs && !fsEl()) { realFs = false; fsWanted = false; ui.fsSw.classList.remove('on'); }   // 기기에서 직접 전체화면을 빠져나온 경우
+  setTimeout(resize, 150);
+});
 addEventListener('orientationchange', () => setTimeout(resize, 250));
-ui.fsSw.addEventListener('click', e => { e.stopPropagation(); toggleFullscreen(); ui.fsSw.blur(); });
+ui.fsSw.addEventListener('click', e => { e.stopPropagation(); toggleFullscreen(); ui.fsSw.blur(); peek(); });
 // V: 그림만 남기고 모든 표시 숨기기
 function setClean(on) {
   state.clean = on;
-  if (on) { toast('표시 숨김 · V를 다시 누르면 보입니다'); document.body.classList.add('clean'); }
-  else { document.body.classList.remove('clean'); toast('표시 켬'); }
+  document.body.classList.toggle('clean', on);
+  if (!TV) toast(on ? '표시 숨김 · V를 다시 누르면 보입니다' : '표시 켬');
 }
 function begin() {
   state.started = true; ui.start.classList.add('gone'); sound.start();
   document.body.classList.add('playing');
-  setTimeout(() => ui.hint.classList.add('fade'), 25000);
   showPlace(SCENES[state.si]);
-  if (TV) { setAsmr(true); setClean(true); toast('← → 이전·다음 그림 · 확인(OK) 소리 켜기'); }
+  setAsmr(true);                       // 자동 감상이 기본
+  if (TV) { setClean(true); toast('← → 이전·다음 그림 · 확인(OK) 소리 켜기'); }
 }
 const down = (...ks) => ks.some(k => keys.has(k));
 
@@ -551,8 +584,6 @@ function updateTime(dt) {
   hemi.intensity = THREE.MathUtils.lerp(1.25, 0.6, n);
   sun.position.copy(player.pos).addScaledVector(ldir, 140); sun.target.position.copy(player.pos);
   post.mat.uniforms.uNight.value = n;
-  const icon = n > 0.6 ? '☾' : d > 0.4 ? '◐' : '☀';
-  ui.clock.innerHTML = `<b>${icon}</b> ${fmtHour(h)} <span>T 시간 바꾸기</span>`;
 }
 
 // ---------- 플레이어 ----------
@@ -640,15 +671,11 @@ function setAsmr(on) {
   if (on) {
     player.h.root.visible = false; asmr.yaw = player.yaw; asmr.pitch = 0;
     tourStart(true);
-    document.body.classList.remove('peek'); clearTimeout(peekT);
-    toast('ASMR 모드 · 아무 키나 누르면 표시가 나옵니다 (R로 끄기)');
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => asmr.wake = w).catch(() => {});
   } else {
     player.h.root.visible = true; player.yaw = asmr.yaw; player.vel.set(0, 0, 0);
     cam.yaw = player.yaw + Math.PI; cam.pitch = 0.08; cam.target.set(player.pos.x, player.pos.y + 1.55, player.pos.z);
     if (asmr.wake) { asmr.wake.release().catch(() => {}); asmr.wake = null; }
-    document.body.classList.remove('peek'); clearTimeout(peekT);
-    toast('직접 걷기 모드');
   }
 }
 function tourStart(fromHere) {
@@ -852,6 +879,7 @@ function loop(tm) {
   U.time.value = now;
   updateTime(dt);
   const active = state.started && !state.painting && !state.fading;
+  if (active && !asmr.on && !state.sitting && !state.dialog && !state.help && now - lastInput > 60) setAsmr(true);
   if (active && !asmr.on) {
     updatePlayer(dt);
     focus = state.dialog ? null : findFocus();
