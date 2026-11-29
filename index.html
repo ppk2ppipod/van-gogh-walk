@@ -6,9 +6,11 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>별이 빛나는 마을 — 빈센트의 산책</title>
+<title>호남의산책</title>
+<meta name="apple-mobile-web-app-title" content="호남의산책">
+<meta name="author" content="leehonam">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Nanum+Pen+Script&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Nanum+Pen+Script&family=Caveat:wght@600&display=swap" rel="stylesheet">
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
@@ -33,6 +35,11 @@
   #start .sub { font-family:'Nanum Pen Script',cursive; font-size:clamp(20px,4.6vmin,28px); color:#5a4a2a; margin:6px 0 0; }
   #startMsg { margin-top:20px; font-size:clamp(16px,3.6vmin,20px); color:#9a5a10; animation:pulse 1.6s infinite; }
   #start:not(.ready) #startMsg { animation:none; color:#555; }
+  /* 손으로 쓴 서명: 왼쪽에서 오른쪽으로 써 내려가듯 나타난다 */
+  #madeby { display:inline-block; margin-top:16px; font-family:'Caveat','Nanum Pen Script',cursive; font-size:clamp(26px,6vmin,38px); font-weight:600; color:#22336e; transform:rotate(-4deg); white-space:nowrap; clip-path:inset(-20% 100% -20% 0); position:relative; }
+  #start.ready #madeby { animation:write 2.2s .4s cubic-bezier(.45,.05,.55,.95) forwards; }
+  #madeby::after { content:''; position:absolute; left:2%; right:0; bottom:2px; height:2px; background:#c9831e; border-radius:2px; transform:rotate(-1deg); }
+  @keyframes write { to { clip-path:inset(-20% -4% -20% 0); } }
   #start small { display:block; margin-top:12px; font-size:13px; color:#6a6a8a; line-height:1.7; }
 
   /* 그림 이름 (그림이 바뀔 때 잠깐) */
@@ -134,6 +141,7 @@
 <div id="start"><div class="card panel">
   <h1>별이 빛나는 <em>마을</em></h1>
   <div class="sub">— 빈센트의 그림 스물다섯 점 속을 걷다 —</div>
+  <div><span id="madeby">made by leehonam</span></div>
   <div id="startMsg">물감을 섞는 중…</div>
 </div></div>
 
