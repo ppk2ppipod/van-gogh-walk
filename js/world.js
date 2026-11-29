@@ -197,8 +197,9 @@ class Builder {
           const sc = ay > 70 && !mat.userData.outdoor ? 0.42 : 1;   // 실내는 작은 붓으로 촘촘하게
           if (area < 0.3 * sc * sc) continue;
           nx /= l2; ny /= l2; nz /= l2;
-          const fn = area * density / (sc * sc) * (sc < 1 ? 0.75 : 1); let cnt = Math.floor(fn) + (rnd() < fn % 1 ? 1 : 0);
-          const maxLen = 1.25 * Math.sqrt(area);
+          const longest = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(vx - ux, vy - uy, vz - uz)), hmin = 2 * area / longest;
+          const maxLen = Math.min(1.25 * Math.sqrt(area), Math.max(0.09, hmin * 0.62)), nominal = 0.77 * sc * big;
+          const fn = area * density / (sc * sc) * (sc < 1 ? 0.75 : 1) * Math.min(4, Math.pow(Math.max(1, nominal / maxLen), 1.6)); let cnt = Math.floor(fn) + (rnd() < fn % 1 ? 1 : 0);
           while (cnt-- > 0) {
             let a = rnd(), b = rnd(); if (a + b > 1) { a = 1 - a; b = 1 - b; }
             const x = ax + ux * a + vx * b, y = ay + uy * a + vy * b, z = az + uz * a + vz * b;
@@ -360,6 +361,17 @@ export function buildWorld(scene, opt = {}) {
   const B = new Builder();
   const SL = { build: new StrokeLayer(), trees: new StrokeLayer() };
   const strokeMat = T.strokeMaterial();
+  // 일반 메시(풍차 몸통, 건초더미, 꽃병 등)에도 붓자국을 입힌다. dir: 'v' 위아래, 'h' 둘레 방향
+  const strokeMesh = (mesh, n, len = 0.6, dir = 'v') => {
+    const pal = palOf(mesh.material); if (!pal) return;
+    mesh.updateMatrix(); const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrix), v = new THREE.Vector3(), nn = new THREE.Vector3();
+    for (const p of sampleGeo(mesh.geometry, Math.round(n * DEN), r)) {
+      v.set(p[0], p[1], p[2]).applyMatrix4(mesh.matrix); nn.set(p[3], p[4], p[5]).applyMatrix3(nm).normalize();
+      const ln = len * (0.7 + r() * 0.6) * (LQ ? 1.4 : 1);
+      if (dir === 'h') SL.build.add(v.x, v.y, v.z, nn.x, nn.y, nn.z, -nn.z + (r() - 0.5) * 0.4, (r() - 0.5) * 0.3, nn.x + (r() - 0.5) * 0.4, ln, ln * 0.4, strokeColor(pal, r), 0.004 + r() * 0.02 * len);
+      else SL.build.add(v.x, v.y, v.z, nn.x, nn.y, nn.z, (r() - 0.5) * 0.5, 1, (r() - 0.5) * 0.5, ln, ln * 0.4, strokeColor(pal, r), 0.004 + r() * 0.02 * len);
+    }
+  };
 
   // ---------- 지면 ----------
   {
@@ -685,6 +697,7 @@ export function buildWorld(scene, opt = {}) {
     const y0 = terrainH(MILL.x, MILL.z);
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.0, 9, 10), M.wallCream); tower.position.set(MILL.x, y0 + 4.5, MILL.z); tower.castShadow = true; root.add(tower);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(2.7, 2.6, 10), M.roofRed); cap.position.set(MILL.x, y0 + 10.3, MILL.z); cap.castShadow = true; root.add(cap);
+    strokeMesh(tower, 1300, 0.75); strokeMesh(cap, 320, 0.6);
     const hub = new THREE.Group(); hub.position.set(MILL.x + 0, y0 + 8.4, MILL.z + 2.6); root.add(hub);
     for (let i = 0; i < 4; i++) {
       const arm = new THREE.Group(); arm.rotation.z = i * Math.PI / 2; hub.add(arm);
@@ -738,6 +751,7 @@ export function buildWorld(scene, opt = {}) {
       const y0 = terrainH(x, z);
       const a = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 1.8, 14), hay); a.position.set(x, y0 + 0.9, z); a.castShadow = true; root.add(a);
       const b = new THREE.Mesh(new THREE.ConeGeometry(1.95, 1.8, 14), hay); b.position.set(x, y0 + 2.7, z); b.castShadow = true; root.add(b);
+      strokeMesh(a, 330, 0.6); strokeMesh(b, 330, 0.7);
       addCol({ type: 'circle', x, z, r: 1.9, top: y0 + 3.6 });
       W.seats['hay' + x] = { id: 'hay' + x, x, z: z + 2.15, y: y0 + 0.02, th: 0, kind: 'ground' };
     }
@@ -887,19 +901,30 @@ export function buildWorld(scene, opt = {}) {
     B.box(M.shutterTeal, ID, S.x + 2.9, S.x + 2.96, y, y + 2.2, S.z + 0.6, S.z + 1.6);
     // 꽃병이 놓인 탁자
     const tx = S.x - 1.5, tz = S.z - 2.05;
-    B.box(tableTop, ID, tx - 1.1, tx + 1.1, y + 0.78, y + 0.86, tz - 0.42, tz + 0.42);
-    B.box(M.wood, ID, tx - 1.05, tx + 1.05, y, y + 0.78, tz - 0.38, tz - 0.3);
-    addCol({ type: 'box', x: tx, z: tz, hw: 1.12, hd: 0.44, top: y + 0.86 });
-    const vase = new THREE.Mesh(new THREE.LatheGeometry([[0.001, 0], [0.11, 0], [0.17, 0.12], [0.165, 0.26], [0.1, 0.37], [0.105, 0.44]].map(p => new THREE.Vector2(p[0], p[1])), 16), tx_('vase', ['#e8c85a', '#f0d870', '#d8b040', '#f4e8b0', '#c8a838']));
-    vase.position.set(tx, y + 0.86, tz); vase.castShadow = true; root.add(vase);
+    B.box(tableTop, ID, S.x - 3, S.x + 0.05, y + 0.02, y + 0.86, tz - 0.45, tz + 0.45);
+    addCol({ type: 'box', x: S.x - 1.48, z: tz, hw: 1.55, hd: 0.46, top: y + 0.86 });
+    // 꽃병: 아래는 황토 노랑, 위는 크림색 (원작처럼 두 색) + 파란 띠, 붓자국을 입힌다
+    const vy = y + 0.86, lat = pts => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), 22);
+    const vLow = new THREE.Mesh(lat([[0.001, 0], [0.16, 0], [0.25, 0.09], [0.285, 0.22], [0.285, 0.3]]), tx_('vaseLow', ['#d8a030', '#e4b040', '#c88c24', '#ecc050', '#b87a20']));
+    const vUp = new THREE.Mesh(lat([[0.285, 0.3], [0.27, 0.42], [0.2, 0.55], [0.16, 0.62], [0.175, 0.68], [0.14, 0.69]]), tx_('vaseUp', ['#f0e4b0', '#f6eec8', '#e4d490', '#fbf6dc', '#d8d0a0']));
+    const vBand = new THREE.Mesh(new THREE.CylinderGeometry(0.289, 0.289, 0.014, 22), new THREE.MeshToonMaterial({ color: 0x3a5aa0, gradientMap: T.gradientMap() }));
+    for (const m of [vLow, vUp, vBand]) { m.position.set(tx, vy + (m === vBand ? 0.3 : 0), tz); m.castShadow = true; root.add(m); }
+    strokeMesh(vLow, 420, 0.13, 'h'); strokeMesh(vUp, 520, 0.12, 'h');
+    // 해바라기 열다섯 송이: 정면, 옆모습, 고개 숙인 꽃이 부채꼴로 퍼진다
     const sfM = T.toon(T.sunflowerAtlas(), { alphaTest: 0.5, side: THREE.DoubleSide });
-    const headG = new THREE.PlaneGeometry(0.36, 0.36); { const uv = headG.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5, 0.5 + uv.getY(i) * 0.5); }
-    const stemM = new THREE.MeshToonMaterial({ color: 0x5f8a3a, gradientMap: T.gradientMap() });
-    for (let i = 0; i < 13; i++) {
-      const a = (i / 13) * 6.283 + r() * 0.4, rad = 0.12 + r() * 0.34, hx = tx + Math.cos(a) * rad, hy = y + 1.42 + Math.sin(a) * rad * 0.9 + r() * 0.12, hz = tz + 0.05 + r() * 0.22;
-      const hd = new THREE.Mesh(headG, sfM); hd.position.set(hx, hy, hz); hd.rotation.set((r() - 0.5) * 0.7, (r() - 0.5) * 0.9, r() * 6.28); hd.scale.setScalar(0.85 + r() * 0.5); root.add(hd);
-      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5), stemM); const from = new THREE.Vector3(tx, y + 1.28, tz), to = new THREE.Vector3(hx, hy, hz - 0.02);
-      st.position.copy(from).lerp(to, 0.5); st.scale.y = from.distanceTo(to); st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()); root.add(st);
+    const sub = (g, u0, v0, u1, v1) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0)); return g; };
+    const headG = sub(new THREE.PlaneGeometry(1, 1), 0, 0.5, 0.5, 1), leafG = sub(new THREE.PlaneGeometry(1, 0.6), 0.5, 0.5, 1, 1);
+    const stemM = new THREE.MeshToonMaterial({ color: 0x5a8236, gradientMap: T.gradientMap() }), mouth = new THREE.Vector3(tx, vy + 0.66, tz), upV = new THREE.Vector3(0, 1, 0);
+    const N = 15;
+    for (let i = 0; i < N; i++) {
+      const a = (i / (N - 1) - 0.5) * 2.9 + (r() - 0.5) * 0.25, rad = 0.34 + (i % 3) * 0.2 + r() * 0.1;
+      const hx = tx + Math.sin(a) * rad * 1.05, hy = vy + 0.82 + Math.cos(a) * rad * 0.95 + (i % 3 === 0 ? 0.12 : 0), hz = tz + 0.05 + (i % 3) * 0.09 + r() * 0.05, size = 0.44 + r() * 0.2;
+      const hd = new THREE.Mesh(headG, sfM); hd.position.set(hx, hy, hz); hd.scale.setScalar(size);
+      const kind = i % 5;   // 0: 옆모습, 1: 고개 숙임, 나머지: 정면
+      hd.rotation.set(kind === 1 ? 0.75 : (r() - 0.5) * 0.4, kind === 0 ? (a < 0 ? -1.05 : 1.05) : (r() - 0.5) * 0.5 + a * 0.25, r() * 6.28, 'YXZ'); root.add(hd);
+      const to = new THREE.Vector3(hx, hy, hz - 0.03), st = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 1, 5), stemM);
+      st.position.copy(mouth).lerp(to, 0.5); st.scale.y = mouth.distanceTo(to); st.quaternion.setFromUnitVectors(upV, to.clone().sub(mouth).normalize()); root.add(st);
+      if (i % 2 === 0) { const lf = new THREE.Mesh(leafG, sfM), q = mouth.clone().lerp(to, 0.45 + r() * 0.3); lf.position.set(q.x + (r() - 0.5) * 0.1, q.y, q.z + 0.04); lf.scale.setScalar(0.34 + r() * 0.14); lf.rotation.set((r() - 0.5) * 0.6, (r() - 0.5) * 0.8, r() * 6.28); root.add(lf); }
     }
     // 고흐의 의자 (골풀 방석 위의 파이프와 담배쌈지) + 양파 상자
     const cx = S.x + 1.7, cz = S.z - 0.6;
@@ -1029,7 +1054,7 @@ export function buildWorld(scene, opt = {}) {
     const oliveMat = windify(T.toon(T.ptex('olive', { flow: 2, spread: 0.8 })), 0.004);
     const leafy = [], olives = [];
     const addLeafy = (x, z, s = 1) => leafy.push({ x, y: terrainH(x, z) - 0.1, z, s: s * (0.85 + r() * 0.3), ry: r() * 6 });
-    for (const [x, z] of [[-15, -15], [15.5, 15.5], [-15.5, 15], [62, 12], [62, -12], [58, 40], [-62, -20], [-30, -66], [30, -66], [100, -60], [125, 52], [-45, 55], [45, 56], [-90, -60], [-100, 80]]) addLeafy(x, z, 1);
+    for (const [x, z] of [[-15, -15], [15.5, 15.5], [-15.5, 15], [62, -12], [58, 40], [-62, -20], [-30, -66], [30, -66], [100, -60], [125, 52], [-45, 55], [45, 56], [-90, -60], [-100, 80]]) addLeafy(x, z, 1);
     for (let x = -132; x <= -74; x += 7) for (let z = -42; z <= 58; z += 7) {
       if (Math.abs(z) < 6) continue;
       const px = x + (r() - 0.5) * 2.5, pz = z + (r() - 0.5) * 2.5;
@@ -1123,7 +1148,9 @@ export function buildWorld(scene, opt = {}) {
       addCol({ type: 'circle', x, z, r: 0.3, top: y0 + 3 });
     }
     const bm = new THREE.InstancedMesh(bGeo, trunkM, mtx.length); mtx.forEach((m, i) => bm.setMatrixAt(i, m)); bm.castShadow = true; bm.computeBoundingSphere(); root.add(bm);
-    const fm = T.toon(T.blossomTex(), { alphaTest: 0.45, side: THREE.DoubleSide });
+    // 꽃잎은 아래에서 올려다봐도 환하게 (뒷면이 그늘져 갈색으로 보이지 않도록 스스로 은은히 밝다)
+    const btex = T.blossomTex();
+    const fm = T.toon(btex, { alphaTest: 0.45, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: btex, emissiveIntensity: 0.5 });
     root.add(instanced(crossQuad(0.9, 0.9), fm, blooms, { cast: true }));
   }
 
@@ -1136,12 +1163,12 @@ export function buildWorld(scene, opt = {}) {
       const px = VINE.x + x + (r() - 0.5) * 0.6, pz = VINE.z + k * 2.4 + (r() - 0.5) * 0.3;
       bushes.push({ x: px, y: terrainH(px, pz) - 0.05, z: pz, s: 0.8 + r() * 0.45, ry: r() * 6 });
     }
-    root.add(instanced(bg, vineM, bushes, { cast: true }));
+    const vineMesh = instanced(bg, vineM, bushes, { cast: true }); vineMesh.visible = false; root.add(vineMesh); (W.props = W.props || {}).vine = [vineMesh]; W.vineStrokes = [];
     for (const b of bushes) {
       addCol({ type: 'circle', x: b.x, z: b.z, r: 0.35, top: b.y + 1.2 });
       for (let i = 0; i < (LQ ? 9 : 22); i++) {
         const a = r() * 6.283, e = r() * 1.3, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e), ln = (0.25 + r() * 0.25) * BIG;
-        SL.trees.add(b.x + nx * 0.6 * b.s, b.y + (0.55 + ny * 0.45) * b.s, b.z + nz * 0.6 * b.s, nx, ny, nz, r() - 0.5, r() - 0.5, r() - 0.5, ln, ln * 0.55, strokeColor(pal, r), 0.01 + r() * 0.15);
+        W.vineStrokes.push([b.x + nx * 0.6 * b.s, b.y + (0.55 + ny * 0.45) * b.s, b.z + nz * 0.6 * b.s, nx, ny, nz, r() - 0.5, r() - 0.5, r() - 0.5, ln, ln * 0.55, strokeColor(pal, r).clone(), 0.01 + r() * 0.15]);
       }
     }
   }
@@ -1149,7 +1176,7 @@ export function buildWorld(scene, opt = {}) {
   {
     const list = [];
     for (let i = 0; i < (LQ ? 800 : 2000); i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 21, x = POPPY.x + Math.cos(a) * d, z = POPPY.z + Math.sin(a) * d; list.push({ x, y: terrainH(x, z) - 0.03, z, s: 0.8 + r() * 0.7, ry: r() * 6 }); }
-    root.add(instanced(crossQuad(0.9, 0.7), windify(T.toon(T.poppyTex(), { alphaTest: 0.5, side: THREE.DoubleSide }), 0.3), list));
+    const pm = instanced(crossQuad(0.9, 0.7), windify(T.toon(T.poppyTex(), { alphaTest: 0.5, side: THREE.DoubleSide }), 0.3), list); pm.visible = false; root.add(pm); (W.props = W.props || {}).poppy = [pm];
   }
 
   // ---------- 까마귀 (낮, 밀밭 위) ----------
@@ -1241,6 +1268,7 @@ export function buildWorld(scene, opt = {}) {
       const ACC = { poppy: ['#e03020', '#f05030', '#c82018'], vine: ['#c8402a', '#e8a030', '#8a3a6a', '#d8c040', '#b85a8a'] }[id];
       if (ACC) { const ap = ACC.map(h => new THREE.Color(h)), [cx, cz, R] = PATCH[id][0];
         for (let i = 0, N = Math.round(Math.PI * R * R * (id === 'vine' ? 2.2 : 0.9) * DEN); i < N; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, an = r() * 6.283, ln = (0.3 + r() * 0.35) * BIG; L.add(x, terrainH(x, z), z, 0, 1, 0, Math.cos(an), 0, Math.sin(an), ln, ln * 0.5, strokeColor(ap, r), 0.03 + r() * 0.03); } }
+      if (id === 'vine' && W.vineStrokes) { for (const a of W.vineStrokes) L.add(...a); W.vineStrokes = null; }
       const m = L.build(strokeMat); m.visible = false; root.add(m); W.patches[id] = m;
     }
     const bm = SL.build.build(strokeMat); if (bm) root.add(bm);

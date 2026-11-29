@@ -155,10 +155,10 @@ const SCENES = [
     ],
   },
   {
-    name: '까마귀가 나는 밀밭', sub: 'Champ de blé aux corbeaux · 1890', hour: 17.9, spawn: [0.4, 100], face: [-14, 122], pitch: 0.0, dist: 6,
+    name: '까마귀가 나는 밀밭', sub: 'Champ de blé aux corbeaux · 1890', hour: 18.0, spawn: [0.4, 100], face: [-14, 122], pitch: 0.0, dist: 6,
     bound: circle(0, 108, 27),
     tour: [
-      { p: [0.4, 100], look: [4, 12, 98], wait: 10 },
+      { p: [0.4, 100], look: [-34, 7, 138], wait: 10 },
       { p: [-0.4, 112], look: FAR(-0.9, 0.12, 0.25), wait: 11 },
       { p: [0.6, 124], look: [-6, 13, 100], wait: 10 },
       { p: [0, 108], look: [30, 3, 118], wait: 9 },
@@ -229,7 +229,7 @@ const SCENES = [
     ],
   },
   {
-    name: '씨 뿌리는 사람', sub: "Le Semeur · 1888", hour: 17.7, spawn: [20, 96], face: [-40, 100], pitch: -0.02, dist: 6,
+    name: '씨 뿌리는 사람', sub: "Le Semeur · 1888", hour: 17.0, spawn: [20, 96], face: [-40, 100], pitch: -0.02, dist: 6,
     bound: circle(8, 100, 30),
     tour: [
       { p: [20, 96], look: FAR(-0.95, 0.1, 0.1), wait: 11 },
@@ -279,9 +279,9 @@ const SCENES = [
     name: '꽃병의 해바라기', sub: "Tournesols · 1888", hour: 12, spawn: [STILL.x - 1.5, STILL.z + 1.6], face: [STILL.x - 1.5, STILL.z - 2.2], spawnY: STILL.y, pitch: 0.0, dist: 2.2,
     bound: rectBound(STILL.x - 2.6, STILL.x + 2.6, STILL.z - 1.35, STILL.z + 2.1),
     tour: [
-      { p: [STILL.x - 1.5, STILL.z + 1.6], look: [STILL.x - 1.5, STILL.y + 1.45, STILL.z - 2.05], wait: 12 },
-      { p: [STILL.x - 0.8, STILL.z - 0.5], look: [STILL.x - 1.5, STILL.y + 1.5, STILL.z - 2.05], wait: 10 },
-      { p: [STILL.x - 2.2, STILL.z - 0.3], look: [STILL.x - 1.45, STILL.y + 1.4, STILL.z - 2.05], wait: 10 },
+      { p: [STILL.x - 1.5, STILL.z + 1.6], look: [STILL.x - 1.5, STILL.y + 1.7, STILL.z - 2.05], wait: 12 },
+      { p: [STILL.x - 0.8, STILL.z - 0.5], look: [STILL.x - 1.5, STILL.y + 1.75, STILL.z - 2.05], wait: 10 },
+      { p: [STILL.x - 2.2, STILL.z - 0.3], look: [STILL.x - 1.45, STILL.y + 1.65, STILL.z - 2.05], wait: 10 },
     ],
   },
   {
@@ -358,7 +358,7 @@ async function init() {
     ui.scenes.appendChild(b);
   });
   applyScene(0);
-  window.__v = { player, state, npcs, cam, asmr, SCENES, goScene, setAsmr, W, renderer, bench() { const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 8; i++) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return { ms: (performance.now() - t0) / 8, tris: renderer.info.render.triangles, size: [rt.width, rt.height] }; } };
+  window.__v = { player, state, npcs, cam, asmr, SCENES, goScene, setAsmr, W, renderer, skipPaint() { paintT = 1; post.mat.uniforms.uPaint.value = 1; }, bench() { const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 8; i++) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return { ms: (performance.now() - t0) / 8, tris: renderer.info.render.triangles, size: [rt.width, rt.height] }; } };
   resize();
   ui.startMsg.textContent = TV ? '곧 시작합니다 · 리모컨 확인(OK) 버튼을 누르면 소리가 켜집니다' : '화면을 누르면 그림 속으로 들어갑니다';
   ui.start.classList.add('ready');
@@ -386,6 +386,7 @@ function applyScene(i) {
   ui.sbName.textContent = sc.name;
   // 이 그림의 바닥 붓자국만 켠다
   const pid = PATCH_OF[i]; for (const id in W.patches) W.patches[id].visible = id === pid;
+  for (const id in (W.props || {})) for (const m of W.props[id]) m.visible = id === pid;
   if (asmr.on) tourStart();
 }
 function goScene(i, quiet) {
@@ -678,64 +679,47 @@ function setAsmr(on) {
     if (asmr.wake) { asmr.wake.release().catch(() => {}); asmr.wake = null; }
   }
 }
+// 자동 감상의 카메라: 한 그림에 한 번의 느린 달리 숏.
+// 걷는 흔들림 없이 미끄러지듯 조금만 움직이고, 한 곳을 지긋이 보다가 아주 천천히 시선을 옮긴다.
+const SHOT_TRAVEL = 3.0;                       // 한 숏에서 움직이는 최대 거리(m)
+const SHOT_SEC = ASMR_SCENE_SEC + 2.6;         // 전환(붓질)이 끝날 때까지 계속 흐르도록 조금 길게
+const eye = new THREE.Vector3(), lookP = new THREE.Vector3(), camP = new THREE.Vector3();
+const lerp3 = (a, b, t, out) => out.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
 function tourStart(fromHere) {
   const tour = SCENES[state.si].tour;
-  asmr.i = 0; asmr.stuck = 0; asmr.walked = 0; asmr.sceneT = 0;
-  if (fromHere && Math.hypot(player.pos.x - tour[0].p[0], player.pos.z - tour[0].p[1]) > 1) asmr.phase = 'walk';
-  else { asmr.phase = 'gaze'; asmr.wait = tour[0].wait * 0.35; }
-  if (!fromHere) { const l = tour[0].look; asmr.yaw = Math.atan2(l[0] - player.pos.x, l[2] - player.pos.z); asmr.pitch = 0; }
+  // 같은 그림에 다시 오면 다음 자리에서 다른 각도로
+  asmr.visit = asmr.visit || {};
+  const k = asmr.visit[state.si] = ((asmr.visit[state.si] ?? -1) + 1) % tour.length;
+  const a = tour[k], b = tour[(k + 1) % tour.length];
+  let ax = a.p[0], az = a.p[1];
+  if (fromHere) { ax = player.pos.x; az = player.pos.z; }          // 직접 걷다가 켰으면 지금 선 자리에서 시작
+  const dx = b.p[0] - ax, dz = b.p[1] - az, d = Math.hypot(dx, dz) || 1, travel = Math.min(d * 0.8, SHOT_TRAVEL);
+  asmr.from = [ax, az]; asmr.to = [ax + dx / d * travel, az + dz / d * travel];
+  asmr.lookA = a.look; asmr.lookB = b.look; asmr.sceneT = 0; asmr.shotT = 0; asmr.fresh = true;
+  player.pos.x = ax; player.pos.z = az;
 }
-const eye = new THREE.Vector3(), lookP = new THREE.Vector3();
 function updateAsmr(dt) {
-  const p = player.pos, tour = SCENES[state.si].tour;
-  if (!(asmr.i >= 0 && asmr.i < tour.length)) asmr.i = 0;
-  const stop = tour[asmr.i];
-  asmr.t += dt;
-  // 그림마다 15초씩 머문 뒤 다음 그림으로
-  asmr.sceneT += dt;
-  if (asmr.sceneT >= ASMR_SCENE_SEC) { asmr.sceneT = -99; goScene(state.si + 1); }
-  let moving = 0;
-  if (asmr.phase === 'walk') {
-    const dx = stop.p[0] - p.x, dz = stop.p[1] - p.z, d = Math.hypot(dx, dz);
-    if (d < 0.35 || asmr.stuck > 2.5) { asmr.phase = 'gaze'; asmr.wait = stop.wait * 0.35; asmr.stuck = 0; }
-    else {
-      const sp = Math.min(1.05, 0.25 + d * 0.5);
-      const ox = p.x, oz = p.z;
-      p.x += dx / d * sp * dt; p.z += dz / d * sp * dt;
-      W.resolve(p, 0.3, p.y);
-      for (const n of npcs.list) { if (!n.visible) continue; const ex = p.x - n.pos.x, ez = p.z - n.pos.z, ed = Math.hypot(ex, ez); if (ed < 0.8 && ed > 0.001) { p.x = n.pos.x + ex / ed * 0.8; p.z = n.pos.z + ez / ed * 0.8; } }
-      const mv = Math.hypot(p.x - ox, p.z - oz); moving = mv / dt;
-      asmr.stuck = mv < sp * dt * 0.3 ? asmr.stuck + dt : 0;
-      const before = Math.floor(asmr.walked / 0.68); asmr.walked += mv;
-      if (Math.floor(asmr.walked / 0.68) !== before) sound.step(surfaceAt(p.x, p.z));
-      // 걷는 동안은 가는 방향과 다음 볼거리 사이를 바라본다
-      const a = Math.min(1, Math.max(0.25, 1 - d / 9));
-      lookP.set(p.x + dx / d * 8, p.y + 1.5, p.z + dz / d * 8).lerp(new THREE.Vector3(stop.look[0], stop.look[1], stop.look[2]), a * 0.7);
-    }
-  }
-  if (asmr.phase === 'gaze') {
-    asmr.wait -= dt;
-    lookP.set(stop.look[0], stop.look[1], stop.look[2]);
-    if (asmr.wait <= 0) {
-      asmr.i++;
-      if (asmr.i >= tour.length) asmr.i = 0;   // 30초가 되기 전에 다 돌았으면 처음 자리로 다시 걷는다
-      asmr.phase = 'walk';
-    }
-  }
+  const p = player.pos;
+  asmr.t += dt; asmr.sceneT += dt; asmr.shotT += dt;
+  if (asmr.sceneT >= ASMR_SCENE_SEC) { asmr.sceneT = -99; goScene(state.si + 1); return; }   // 다음 그림으로 (새 숏은 tourStart에서)
+  // 진행: 처음과 끝이 부드러운 가감속. 완전히 멈추지 않고 늘 조금은 흐른다
+  const u = Math.min(1, asmr.shotT / SHOT_SEC), e = u * u * (3 - 2 * u), s = u * 0.45 + e * 0.55;
+  p.x = asmr.from[0] + (asmr.to[0] - asmr.from[0]) * s; p.z = asmr.from[1] + (asmr.to[1] - asmr.from[1]) * s;
+  W.resolve(p, 0.35, p.y);
   const sup = W.support(p.x, p.z, p.y);
-  p.y += (sup - p.y) * Math.min(1, dt * 8);
-  const bob = Math.min(1, moving) * Math.sin(asmr.walked / 0.68 * Math.PI) * 0.028;
-  eye.set(p.x, p.y + 1.62 + bob + Math.sin(asmr.t * 0.9) * 0.006, p.z);
-  const lx = lookP.x - eye.x, ly = lookP.y - eye.y, lz = lookP.z - eye.z;
-  const wantYaw = Math.atan2(lx, lz) + Math.sin(asmr.t * 0.13) * 0.1;
-  const wantPitch = Math.max(-0.5, Math.min(0.75, Math.atan2(ly, Math.hypot(lx, lz)))) + Math.sin(asmr.t * 0.09) * 0.03;
-  // 느긋하게 고개를 돌린다
-  asmr.yaw = lerpAng(asmr.yaw, wantYaw, dt * 0.75);
-  asmr.pitch += (wantPitch - asmr.pitch) * Math.min(1, dt * 0.6);
+  if (asmr.fresh) p.y = sup; else p.y += (sup - p.y) * Math.min(1, dt * 3);
+  // 시선: 한 곳을 보다가 다음 볼거리 쪽으로 아주 조금만, 그리고 숨 쉬는 정도의 미세한 흔들림
+  lerp3(asmr.lookA, asmr.lookB, 0.2 * s, lookP);
+  eye.set(p.x, p.y + 1.6, p.z);
+  if (asmr.fresh) camP.copy(eye); else camP.lerp(eye, 1 - Math.exp(-dt * 2.2));    // 장애물에 밀려도 화면은 매끄럽게
+  const lx = lookP.x - camP.x, ly = lookP.y - camP.y, lz = lookP.z - camP.z;
+  const wantYaw = Math.atan2(lx, lz) + Math.sin(asmr.t * 0.19) * 0.012;
+  const wantPitch = Math.max(-0.5, Math.min(0.75, Math.atan2(ly, Math.hypot(lx, lz)))) + Math.sin(asmr.t * 0.15 + 1.3) * 0.007;
+  if (asmr.fresh) { asmr.yaw = wantYaw; asmr.pitch = wantPitch; asmr.fresh = false; }
+  else { asmr.yaw = lerpAng(asmr.yaw, wantYaw, 1 - Math.exp(-dt * 1.1)); asmr.pitch += (wantPitch - asmr.pitch) * (1 - Math.exp(-dt * 1.1)); }
   const cp = Math.cos(asmr.pitch);
-  camera.position.copy(eye);
-  camera.lookAt(eye.x + Math.sin(asmr.yaw) * cp, eye.y + Math.sin(asmr.pitch), eye.z + Math.cos(asmr.yaw) * cp);
-  camera.rotateZ(Math.sin(asmr.walked / 0.68 * Math.PI * 0.5) * 0.004 * Math.min(1, moving));
+  camera.position.copy(camP);
+  camera.lookAt(camP.x + Math.sin(asmr.yaw) * cp, camP.y + Math.sin(asmr.pitch), camP.z + Math.cos(asmr.yaw) * cp);
 }
 
 // ---------- 상호작용 ----------

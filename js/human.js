@@ -11,7 +11,7 @@ function cloth(hex, side) {
   if (!matCache[key]) { matCache[key] = T.toon(T.clothTex(hex)); matCache[key].userData.hex = hex; if (side) matCache[key].side = THREE.DoubleSide; }
   return matCache[key];
 }
-function flat(hex) { return matCache['f' + hex] || (matCache['f' + hex] = new THREE.MeshToonMaterial({ color: hex, gradientMap: T.gradientMap() })); }
+function flat(hex) { if (!matCache['f' + hex]) { const m = matCache['f' + hex] = new THREE.MeshToonMaterial({ color: hex, gradientMap: T.gradientMap() }); m.userData.hex = hex; m.userData.smooth = true; } return matCache['f' + hex]; }
 function mesh(geo, mat, x = 0, y = 0, z = 0, parent) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
   if (parent) parent.add(m); return m;
@@ -19,22 +19,24 @@ function mesh(geo, mat, x = 0, y = 0, z = 0, parent) {
 const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 5, 12);
 // 부위의 표면에 작은 붓자국 조각들을 구워 만든다 (부위의 자식으로 붙어 함께 움직인다)
 const dabCache = {};
-function dabGeo(geo, hex) {
+function dabGeo(geo, hex, smooth) {
   const key = geo.uuid + hex; if (dabCache[key] !== undefined) return dabCache[key];
   if (!geo.boundingSphere) geo.computeBoundingSphere();
   const R = geo.boundingSphere.radius;
   if (R < 0.045) return (dabCache[key] = null);
-  const probe = sampleGeo(geo, 1, Math.random), n = Math.round(Math.max(6, Math.min(110, probe.area * 260)));
+  const probe = sampleGeo(geo, 1, Math.random), n = Math.round(Math.max(8, Math.min(170, probe.area * (smooth ? 300 : 430))));
   const pts = sampleGeo(geo, n, Math.random), base = new THREE.Color(hex), c = new THREE.Color();
-  const len0 = Math.max(0.07, Math.min(0.19, R * 0.75)), pos = [], nor = [], uv = [], col = [], idx = [];
+  const len0 = Math.max(0.055, Math.min(0.15, R * 0.58)), pos = [], nor = [], uv = [], col = [], idx = [];
   pts.forEach((p, i) => {
     const [x, y, z, nx, ny, nz] = p;
     let tx = (Math.random() - 0.5) * 1.0, ty = 1, tz = (Math.random() - 0.5) * 1.0;
     const d = tx * nx + ty * ny + tz * nz; tx -= d * nx; ty -= d * ny; tz -= d * nz;
     let l = Math.hypot(tx, ty, tz); if (l < 1e-3) { tx = 1; ty = 0; tz = 0; l = 1; } tx /= l; ty /= l; tz /= l;
     const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
-    const L = len0 * (0.7 + Math.random() * 0.7) / 2, Wd = L * (0.4 + Math.random() * 0.25), off = 0.004 + Math.random() * 0.024, a = (Math.random() * 4) | 0;
-    c.copy(base).offsetHSL((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.22, -0.07 + Math.random() * 0.24);   // 어두운 쪽으로는 덜 흔든다 (검은 얼룩 방지)
+    const L = len0 * (0.7 + Math.random() * 0.7) / 2, Wd = L * (0.4 + Math.random() * 0.25), off = smooth ? 0.002 + Math.random() * 0.006 : 0.004 + Math.random() * 0.02, a = (Math.random() * 4) | 0;
+    // 옷 색은 은은하게만 흔든다 (얼룩덜룩한 위장 무늬처럼 보이지 않게). 피부는 더 은은하게
+    if (smooth) c.copy(base).offsetHSL((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.1, -0.04 + Math.random() * 0.09);
+    else c.copy(base).offsetHSL((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.14, -0.05 + Math.random() * 0.15);
     const cx = x + nx * off, cy = y + ny * off, cz = z + nz * off;
     [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
       pos.push(cx + tx * L * sx + bx * Wd * sy, cy + ty * L * sx + by * Wd * sy, cz + tz * L * sx + bz * Wd * sy);
@@ -50,7 +52,7 @@ function dabGeo(geo, hex) {
 function paintFigure(root) {
   const list = []; root.traverse(o => { if (o.isMesh && o.material.userData && o.material.userData.hex) list.push(o); });
   const mat = T.strokeMaterialBaked();
-  for (const m of list) { const g = dabGeo(m.geometry, m.material.userData.hex); if (!g) continue; const d = new THREE.Mesh(g, mat); d.receiveShadow = true; m.add(d); }
+  for (const m of list) { const g = dabGeo(m.geometry, m.material.userData.hex, m.material.userData.smooth); if (!g) continue; const d = new THREE.Mesh(g, mat); d.receiveShadow = true; m.add(d); }
 }
 function lathe(pts, seg = 16) { return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
 // 손으로 짠 듯한 넓은 밀짚모자 챙 (살짝 물결치고 끝이 말림)
@@ -114,10 +116,10 @@ export function makeHuman(look) {
     const b = mesh(G('beard', () => new THREE.SphereGeometry(0.092, 12, 10)), bm, 0, -0.03, 0.045, head); b.scale.set(1.06, 0.92, 0.8);
     const mu = mesh(G('mous', () => new THREE.CapsuleGeometry(0.018, 0.06, 3, 6)), bm, 0, 0.018, 0.112, head); mu.rotation.z = Math.PI / 2;
   }
-  const eyeG = G('eye', () => new THREE.SphereGeometry(0.015, 8, 6));
+  const eyeG = G('eye', () => new THREE.SphereGeometry(0.012, 8, 6));
   for (const s of [-1, 1]) {
-    mesh(eyeG, flat('#1e2440'), s * 0.042, 0.068, 0.106, head);
-    const brow = mesh(G('brow', () => new THREE.BoxGeometry(0.04, 0.01, 0.01)), cloth(L.hair || '#3a2a1a'), s * 0.043, 0.093, 0.108, head); brow.rotation.z = -s * 0.15;
+    mesh(eyeG, flat('#1e2440'), s * 0.042, 0.068, 0.119, head);
+    const brow = mesh(G('brow', () => new THREE.BoxGeometry(0.04, 0.01, 0.01)), cloth(L.hair || '#3a2a1a'), s * 0.043, 0.093, 0.108, head); brow.position.z = 0.124; brow.rotation.z = -s * 0.15;
   }
   const nose = mesh(G('nose', () => new THREE.ConeGeometry(0.02, 0.05, 6)), flat(L.skin), 0, 0.04, 0.125, head); nose.rotation.x = Math.PI / 2 + 0.3;
   // 모자

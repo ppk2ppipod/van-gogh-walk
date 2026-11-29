@@ -253,24 +253,25 @@ export function sunflowerAtlas() {
 }
 // 등불 후광 (고흐식 동심원)
 export function haloTex() {
-  return alphaCanvas('halo', 256, (ctx, S, r) => {
+  // 컴퍼스로 그린 원이 아니라, 굵은 붓으로 끊어 찍은 둥근 터치들
+  return alphaCanvas('halo2', 256, (ctx, S, r) => {
     const c = S / 2;
-    const cols = ['#fff2a0', '#ffd250', '#ffb030', '#f8e070', '#e8f0a0'];
-    for (let ring = 10; ring >= 0; ring--) {
-      const rad = 8 + ring * 11;
-      const n = 30 + ring * 8;
+    const cols = ['#fff2a0', '#ffd250', '#ffb030', '#f8e070', '#e8f0a0', '#ffe890'];
+    for (let ring = 5; ring >= 0; ring--) {
+      const rad = 16 + ring * 19, n = 9 + ring * 4;
       for (let i = 0; i < n; i++) {
-        const a0 = (i / n) * Math.PI * 2 + r() * 0.2, a1 = a0 + 0.18 + r() * 0.15;
+        if (r() < 0.18) continue;
+        const a0 = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.5, a1 = a0 + (0.22 + r() * 0.34) * (6 / (ring + 4));
         ctx.strokeStyle = cols[(r() * cols.length) | 0];
-        ctx.globalAlpha = Math.max(0, 0.95 - ring * 0.085) * (0.6 + r() * 0.4);
-        ctx.lineWidth = 6 - ring * 0.35;
-        ctx.beginPath(); ctx.arc(c, c, rad + (r() - 0.5) * 4, a0, a1); ctx.stroke();
+        ctx.globalAlpha = Math.max(0, 0.9 - ring * 0.13) * (0.55 + r() * 0.45);
+        ctx.lineWidth = 10 - ring * 0.7 + r() * 3;
+        ctx.beginPath(); ctx.arc(c + (r() - 0.5) * 5, c + (r() - 0.5) * 5, rad + (r() - 0.5) * 9, a0, a1); ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
-    const g = ctx.createRadialGradient(c, c, 0, c, c, 20);
+    const g = ctx.createRadialGradient(c, c, 0, c, c, 24);
     g.addColorStop(0, 'rgba(255,255,230,1)'); g.addColorStop(1, 'rgba(255,230,120,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c, c, 20, 0, 7); ctx.fill();
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c, c, 24, 0, 7); ctx.fill();
   });
 }
 export function glowTex() {
@@ -315,13 +316,13 @@ export function easelCanvasTex(seed, palette) {
 
 // 아몬드 꽃가지 (흰·분홍 꽃 + 잔가지)
 export function blossomTex() {
-  return alphaCanvas('blossom', 128, (ctx, S, r) => {
-    for (let i = 0; i < 7; i++) {
+  return alphaCanvas('blossom2', 128, (ctx, S, r) => {
+    for (let i = 0; i < 3; i++) {
       const x0 = S / 2 + (r() - 0.5) * 30, y0 = S / 2 + (r() - 0.5) * 30, a = r() * 6.28, l = 30 + r() * 30;
-      blade(ctx, x0, y0, x0 + Math.cos(a) * l, y0 + Math.sin(a) * l, (r() - 0.5) * 14, 3 + r() * 2, ['#5a6a4a', '#6a5a3a', '#4a5a50'][(r() * 3) | 0]);
+      blade(ctx, x0, y0, x0 + Math.cos(a) * l, y0 + Math.sin(a) * l, (r() - 0.5) * 14, 1.4 + r() * 1.2, ['#5a6a4a', '#6a5a3a', '#4a5a50'][(r() * 3) | 0]);
     }
     const cols = ['#ffffff', '#fbeef0', '#f6d8de', '#fff6e8', '#f2c8d2'];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 24; i++) {
       const x = 14 + r() * 100, y = 14 + r() * 100, R = 7 + r() * 5;
       for (let k = 0; k < 5; k++) {
         const a = k / 5 * 6.28 + r();
