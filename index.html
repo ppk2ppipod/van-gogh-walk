@@ -42,11 +42,12 @@
   @keyframes write { to { clip-path:inset(-20% -4% -20% 0); } }
   #start small { display:block; margin-top:12px; font-size:13px; color:#6a6a8a; line-height:1.7; }
 
-  /* 그림 이름 (그림이 바뀔 때 잠깐) */
-  #place { position:fixed; top:calc(9% + var(--st)); left:50%; transform:translateX(-50%); width:92%; text-align:center; pointer-events:none; opacity:0; transition:opacity 1s; z-index:5; }
-  #place.on { opacity:1; }
-  #placeName { font-size:clamp(24px,6vmin,40px); font-weight:700; color:#fff6d6; text-shadow:0 2px 0 #1d2a5c, 0 0 18px rgba(20,30,80,.9), 2px 2px 0 #c9831e; letter-spacing:3px; }
-  #placeSub { font-family:'Nanum Pen Script',cursive; font-size:clamp(18px,4vmin,26px); color:#fff1c0; text-shadow:0 0 10px rgba(20,30,80,.95); }
+  /* 그림 제목: 왼쪽 아래, 미술관 캡션처럼 */
+  #place { position:fixed; left:calc(22px + var(--sl)); bottom:calc(18px + var(--sb)); max-width:70%; text-align:left; pointer-events:none; opacity:0; transition:opacity 1.4s; z-index:5; }
+  #place.on { opacity:.92; }
+  #placeName { font-size:clamp(17px,3.4vmin,25px); font-weight:700; color:#fff6d6; text-shadow:0 1px 0 #1d2a5c, 0 0 12px rgba(16,24,70,.95), 0 0 3px rgba(16,24,70,.9); letter-spacing:1.5px; }
+  #placeSub { font-family:'Nanum Pen Script',cursive; font-size:clamp(15px,2.8vmin,20px); color:#fff1c0; text-shadow:0 0 8px rgba(16,24,70,.95), 0 0 2px rgba(16,24,70,.9); margin-top:1px; }
+  @media (max-width:700px) { body.peek #place { bottom:calc(74px + var(--sb)); } }
 
   /* 평소엔 숨겨져 있다가 화면을 누르면 몇 초 나타나는 조작부 */
   .chrome { opacity:0; pointer-events:none; transition:opacity .5s; }

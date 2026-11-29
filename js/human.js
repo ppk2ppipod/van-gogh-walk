@@ -19,16 +19,19 @@ function mesh(geo, mat, x = 0, y = 0, z = 0, parent) {
 const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 5, 12);
 // 부위의 표면에 작은 붓자국 조각들을 구워 만든다 (부위의 자식으로 붙어 함께 움직인다)
 const dabCache = {};
-function dabGeo(geo, hex, smooth) {
-  const key = geo.uuid + hex; if (dabCache[key] !== undefined) return dabCache[key];
+function dabGeo(geo, hex, smooth, backOnly) {
+  const key = geo.uuid + hex + (backOnly ? 'b' : ''); if (dabCache[key] !== undefined) return dabCache[key];
   if (!geo.boundingSphere) geo.computeBoundingSphere();
   const R = geo.boundingSphere.radius;
   if (R < 0.045) return (dabCache[key] = null);
   const probe = sampleGeo(geo, 1, Math.random), n = Math.round(Math.max(8, Math.min(170, probe.area * (smooth ? 300 : 430))));
   const pts = sampleGeo(geo, n, Math.random), base = new THREE.Color(hex), c = new THREE.Color();
   const len0 = Math.max(0.055, Math.min(0.15, R * 0.58)), pos = [], nor = [], uv = [], col = [], idx = [];
-  pts.forEach((p, i) => {
+  let qi = 0;
+  pts.forEach((p) => {
     const [x, y, z, nx, ny, nz] = p;
+    if (backOnly && z > 0.015 && y < 0.06) return;   // 이마 아래 얼굴 앞쪽은 비워 둔다
+    const i = qi++;
     let tx = (Math.random() - 0.5) * 1.0, ty = 1, tz = (Math.random() - 0.5) * 1.0;
     const d = tx * nx + ty * ny + tz * nz; tx -= d * nx; ty -= d * ny; tz -= d * nz;
     let l = Math.hypot(tx, ty, tz); if (l < 1e-3) { tx = 1; ty = 0; tz = 0; l = 1; } tx /= l; ty /= l; tz /= l;
@@ -52,7 +55,7 @@ function dabGeo(geo, hex, smooth) {
 function paintFigure(root) {
   const list = []; root.traverse(o => { if (o.isMesh && o.material.userData && o.material.userData.hex) list.push(o); });
   const mat = T.strokeMaterialBaked();
-  for (const m of list) { const g = dabGeo(m.geometry, m.material.userData.hex, m.material.userData.smooth); if (!g) continue; const d = new THREE.Mesh(g, mat); d.receiveShadow = true; m.add(d); }
+  for (const m of list) { const g = dabGeo(m.geometry, m.material.userData.hex, m.material.userData.smooth, m.userData.backOnly); if (!g) continue; const d = new THREE.Mesh(g, mat); d.receiveShadow = true; m.add(d); }
 }
 function lathe(pts, seg = 16) { return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
 // 손으로 짠 듯한 넓은 밀짚모자 챙 (살짝 물결치고 끝이 말림)
@@ -106,7 +109,7 @@ export function makeHuman(look) {
   for (const s of [-1, 1]) mesh(G('ear', () => new THREE.SphereGeometry(0.028, 8, 6)), flat(L.skin), s * 0.115, 0.055, -0.005, head).scale.set(0.5, 1, 0.8);
   if (L.hair) {
     const hm = cloth(L.hair);
-    const hr = mesh(G('hair', () => new THREE.SphereGeometry(0.128, 14, 12)), hm, 0, 0.09, -0.03, head); hr.scale.set(1, 0.92, 1);
+    const hr = mesh(G('hair', () => new THREE.SphereGeometry(0.128, 14, 12)), hm, 0, 0.09, -0.03, head); hr.scale.set(1, 0.92, 1); hr.userData.backOnly = true;
     // 삐죽한 옆·뒷머리 (일러스트처럼)
     for (const [x, y, z, s] of [[0.1, 0.03, -0.05, 0.05], [-0.1, 0.03, -0.05, 0.05], [0.06, 0.0, -0.1, 0.055], [-0.06, 0.0, -0.1, 0.055], [0, 0.02, -0.12, 0.06]])
       mesh(G('tuft' + s, () => new THREE.SphereGeometry(s, 8, 6)), hm, x, y, z, head);
@@ -273,7 +276,7 @@ export function makeHuman(look) {
         g.al = 0.06 + br * 0.02; g.ar = 0.06 - br * 0.02; g.el = -0.22; g.er = -0.22;
         g.hy += Math.sin(t * 0.3) * 0.35; g.hx = Math.sin(t * 0.5) * 0.05;
         const cyc = (t + 4) % 16;
-        if (cyc > 9 && cyc < 13.5) {
+        if (s.skyLook && cyc > 9 && cyc < 13.5) {
           g.hx = -0.6; g.hy *= 0.3; g.sx = -0.12;
           if (!s.night || s.night < 0.5) { g.ar = -2.55; g.arz = -0.45; g.er = -1.55; } // 손차양
           else { g.al = 0.15; g.ar = 0.15; }
@@ -300,7 +303,12 @@ export function makeHuman(look) {
       f.pv.rotation.x = (f.side > 0 ? cur.flapL : cur.flapR) * 0.9 + 0.04;
       f.pv.rotation.z = f.side * cur.flare * 0.55;
     }
-    if (skirt) skirt.rotation.x = (cur.tl + cur.tr) * 0.2;
+    if (skirt) {
+      const sitAmt = Math.min(1, Math.max(0, -(cur.tl + cur.tr) / 2.8));   // 0 서 있음 … 1 앉음
+      skirt.rotation.x = (cur.tl + cur.tr) * (0.2 + 0.2 * sitAmt);
+      skirt.scale.set(1 + 0.12 * sitAmt, 1 - 0.42 * sitAmt, 1 + 0.25 * sitAmt);
+      skirt.position.z = 0.1 * sitAmt;
+    }
   }
   return { root, body, update, st };
 }

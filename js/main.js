@@ -402,7 +402,7 @@ function goScene(i, quiet) {
   // 전환 방식은 매번 무작위 (직전과 같은 것은 피한다)
   let pm; do { pm = (Math.random() * 5) | 0; } while (pm === lastPaintMode); lastPaintMode = pm;
   post.mat.uniforms.uPaintMode.value = pm; post.mat.uniforms.uPaintSeed.value = Math.random() * 10;
-  setTimeout(() => showPlace(SCENES[i]), 900);
+  ui.place.classList.remove('on'); setTimeout(() => showPlace(SCENES[i]), 1300);
 }
 
 // ---------- 입력 ----------
@@ -641,7 +641,7 @@ function updatePlayer(dt) {
   if (f > 0 && s === 0 && now - lastCamInput > 1.4) cam.yaw = lerpAng(cam.yaw, p.yaw + Math.PI, dt * 1.6);
   p.h.root.position.copy(p.pos);
   p.h.body.rotation.y = p.yaw;
-  p.h.update(dt, { mode: !p.grounded ? 'air' : p.speed > 0.4 ? 'walk' : 'idle', speed: p.speed, vy: p.vy, night: state.night });
+  p.h.update(dt, { mode: !p.grounded ? 'air' : p.speed > 0.4 ? 'walk' : 'idle', speed: p.speed, vy: p.vy, night: state.night, skyLook: p.pos.y < 70 });
 }
 function sitOn(seat) {
   state.sitting = seat; seat.occupant = 'player';
@@ -814,7 +814,7 @@ let placeT = null;
 function showPlace(z) {
   if (!z) return;
   ui.placeName.textContent = z.name; ui.placeSub.textContent = z.sub || '';
-  ui.place.classList.add('on'); clearTimeout(placeT); placeT = setTimeout(() => ui.place.classList.remove('on'), 4200);
+  ui.place.classList.add('on');
 }
 
 // ---------- 그림 남기기 ----------
