@@ -360,11 +360,14 @@ async function init() {
   applyScene(0);
   window.__v = { player, state, npcs, cam, asmr, SCENES, goScene, setAsmr, W, renderer, skipPaint() { paintT = 1; post.mat.uniforms.uPaint.value = 1; }, bench() { const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now(); for (let i = 0; i < 8; i++) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return { ms: (performance.now() - t0) / 8, tris: renderer.info.render.triangles, size: [rt.width, rt.height] }; } };
   resize();
-  ui.startMsg.textContent = TV ? '곧 시작합니다 · 리모컨 확인(OK) 버튼을 누르면 소리가 켜집니다' : '화면을 누르면 그림 속으로 들어갑니다';
+  ui.startMsg.textContent = TV ? '곧 시작합니다 · 리모컨 확인(OK) 버튼을 누르면 소리가 켜집니다' : '곧 시작합니다 · 화면을 누르면 바로 들어갑니다';
   ui.start.classList.add('ready');
   requestAnimationFrame(loop);
   // TV: 리모컨만으로 볼 수 있게 알아서 시작 → ASMR 자동 감상 + 표시 숨김
-  if (TV) setTimeout(() => { if (!state.started) begin(); }, 3500);
+  // 타이틀이 잠시 보인 뒤 알아서 시작 (누르면 바로 시작)
+  setTimeout(() => { if (!state.started) begin(); }, TV ? 3500 : 4500);
+  // 자동으로 시작하면 브라우저가 소리를 막아 두므로, 처음 누르는 순간 소리를 깨운다
+  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, () => { if (state.started && !TV) sound.start(); }, true);
 }
 const isNightHour = h => h >= 20.3 || h < 5.6;
 function surfaceAt(x, z) { if (player && player.pos.y > 70) return 'wood'; if (Math.abs(z) < 2.3 && Math.abs(x - riverX(z)) < 11) return 'wood'; return isStreet(x, z) ? 'stone' : 'grass'; }
@@ -530,6 +533,7 @@ function setClean(on) {
   if (!TV) toast(on ? '표시 숨김 · V를 다시 누르면 보입니다' : '표시 켬');
 }
 function begin() {
+  if (state.started) return;
   state.started = true; ui.start.classList.add('gone'); sound.start();
   document.body.classList.add('playing');
   showPlace(SCENES[state.si]);

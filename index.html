@@ -146,6 +146,39 @@
   <div id="startMsg">물감을 섞는 중…</div>
 </div></div>
 
+<script>
+/* 새 버전 자동 반영: 앱을 열 때와 다시 돌아올 때 GitHub의 파일이 바뀌었는지 보고, 바뀌었으면 새로 받아 다시 연다 */
+(function () {
+  var SIG = 'walk-sig', LIST = 'walk-files', PAGE = location.pathname, lastCheck = 0, busy = false;
+  function files() {
+    var l = []; try { l = JSON.parse(localStorage.getItem(LIST) || '[]'); } catch (e) { }
+    if (l.indexOf('js/main.js') < 0) l.push('js/main.js');
+    return [PAGE].concat(l);
+  }
+  function tag(u) { return fetch(u, { method: 'HEAD', cache: 'no-store' }).then(function (r) { return r.ok ? (r.headers.get('etag') || r.headers.get('last-modified') || '') : ''; }); }
+  function sig(fs) { return Promise.race([Promise.all(fs.map(tag)), new Promise(function (_, no) { setTimeout(no, 6000); })]).then(function (t) { if (t.indexOf('') >= 0) throw 0; return t.join('|'); }); }
+  function check() {
+    if (busy) return; busy = true; lastCheck = Date.now();
+    var fs = files(), key = fs.join(',');
+    sig(fs).then(function (v) {
+      var old = localStorage.getItem(SIG), now = key + '#' + v;
+      if (!old || old.split('#')[0] !== key) { localStorage.setItem(SIG, now); return; }   // 처음이거나 파일 목록이 달라졌으면 기준만 새로 잡는다
+      if (old === now) return;
+      localStorage.setItem(SIG, now);
+      return Promise.all(fs.map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () { }); })).then(function () { location.reload(); });
+    }).catch(function () { }).then(function () { busy = false; });
+  }
+  check();
+  // 이 페이지가 실제로 쓰는 스크립트 목록을 기억해 둔다 (파일이 늘어나도 따로 손댈 필요 없게)
+  addEventListener('load', function () { setTimeout(function () {
+    var base = location.href.replace(/[^/]*$/, ''), l = performance.getEntriesByType('resource').map(function (e) { return e.name.split('?')[0]; })
+      .filter(function (n) { return n.indexOf(base) === 0 && /\.js$/.test(n); }).map(function (n) { return n.slice(base.length); }).filter(function (n, i, a) { return a.indexOf(n) === i; }).sort();
+    if (l.length) localStorage.setItem(LIST, JSON.stringify(l));
+  }, 5000); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastCheck > 60000) check(); });
+  addEventListener('pageshow', function (e) { if (e.persisted) check(); });
+})();
+</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -147,7 +147,7 @@ export class NPCs {
     for (const d of NPC_DEFS) {
       const h = makeHuman(d.look);
       scene.add(h.root);
-      const n = { def: d, h, name: d.name, pos: new THREE.Vector3(), yaw: 0, path: [], beh: null, mode: 'idle', wait: 0, visible: false, talking: false, speed: (d.speed || 1.35), stuck: 0, seat: null, pi: 0 };
+      const n = { def: d, h, name: d.name, pos: new THREE.Vector3(), yaw: 0, path: [], beh: null, mode: 'idle', wait: 0, visible: false, talking: false, speed: (d.speed || 1.35), stuck: 0, seat: null, pi: 0, pace: 0.85 + Math.random() * 0.3, leg: 1, cur: 0, hesT: 5 + Math.random() * 14, hold: 0, ph: Math.random() * 9 };
       h.root.visible = false;
       this.list.push(n);
     }
@@ -214,15 +214,17 @@ export class NPCs {
       case 'kneel': n.pos.set(b.at[0], 0, b.at[1]); n.yaw = b.face; n.mode = 'kneel'; break;
       case 'stand': n.pos.set(b.at[0], 0, b.at[1]); n.yaw = b.face; n.mode = b.anim || 'idle'; break;
       case 'work': n.mode = 'work'; n.wait = 6 + Math.random() * 8; break;
-      case 'wander': n.mode = 'idle'; n.wait = (b.pause ? b.pause[0] + Math.random() * (b.pause[1] - b.pause[0]) : 2 + Math.random() * 5); break;
-      case 'patrol': n.mode = 'idle'; n.wait = b.wait ?? 2; break;
+      case 'wander': n.mode = 'idle'; n.wait = (b.pause ? b.pause[0] + Math.random() * (b.pause[1] - b.pause[0]) : 2 + Math.random() * 5) * (Math.random() < 0.2 ? 2.6 : 1.25); break;
+      case 'patrol': n.mode = 'idle'; n.wait = (b.wait ?? 2) * (0.8 + Math.random() * 1.7); break;
       case 'home': n.visible = false; n.h.root.visible = false; n.beh = null; break;
     }
   }
   next(n) {
     const b = n.beh, W = this.W;
     if (b.kind === 'wander') {
-      const nb = W.graph.adj[n.node].filter(k => b.nodes.includes(k));
+      let nb = W.graph.adj[n.node].filter(k => b.nodes.includes(k));
+      const fresh = nb.filter(k => k !== n.prev); if (fresh.length) nb = fresh;   // 왔던 길로 곧장 되돌아가지 않게
+      n.prev = n.node;
       const k = nb.length ? nb[(Math.random() * nb.length) | 0] : b.nodes[0];
       n.node = k; n.path = [W.graph.nodes[k].slice()];
     } else if (b.kind === 'work') {
@@ -231,7 +233,7 @@ export class NPCs {
     } else if (b.kind === 'patrol') {
       n.pi = (n.pi + 1) % b.path.length; n.path = [b.path[n.pi]];
     }
-    n.mode = 'walk';
+    n.mode = 'walk'; n.leg = 0.8 + Math.random() * 0.4;   // 걸음마다 빠르기가 조금씩 다르게
   }
   update(dt, player) {
     const W = this.W;
@@ -254,11 +256,18 @@ export class NPCs {
           else { n.mode = 'idle'; n.yaw = lerpAng(n.yaw, t.yaw, dt * 3); }
         }
       } else if (n.path.length) {
-        n.mode = 'walk';
         const [tx, tz] = n.path[0];
         const d = Math.hypot(tx - n.pos.x, tz - n.pos.z);
-        const sp = n.speed * (n.beh && n.beh.slow || 1);
-        n.curSpeed = sp;
+        // 느긋한 걸음: 천천히 출발·정지, 사람마다·걸음마다 다른 빠르기, 가끔 멈춰 서서 둘러보기
+        n.ph += dt;
+        const kid = n.speed > 2, seatLeg = n.beh && n.beh.kind === 'seat';
+        let want = n.speed * 0.62 * (n.beh && n.beh.slow || 1) * n.pace * n.leg * (0.9 + 0.1 * Math.sin(n.ph * 0.7));
+        if (n.path.length === 1) want *= Math.min(1, 0.4 + d / 1.6);
+        if (n.hold > 0) { n.hold -= dt; want = 0; lookYaw = Math.sin(n.ph * 0.8) * 0.75; }
+        else if (!kid && !seatLeg && d > 2) { n.hesT -= dt; if (n.hesT <= 0) { n.hold = 1.5 + Math.random() * 3.5; n.hesT = 9 + Math.random() * 22; } }
+        n.cur += (want - n.cur) * Math.min(1, dt * 1.6);
+        const sp = n.cur;
+        n.curSpeed = sp; n.mode = sp > 0.1 ? 'walk' : 'idle';
         if (d < 0.35) { n.path.shift(); n.stuck = 0; if (!n.path.length) this.arrive(n); }
         else {
           const ox = n.pos.x, oz = n.pos.z;
@@ -266,14 +275,15 @@ export class NPCs {
           if (!(n.beh && n.beh.kind === 'seat' && n.path.length === 1)) W.resolve(n.pos, 0.3, W.support(n.pos.x, n.pos.z, 0) + 0.01);
           // 플레이어 피하기
           if (dp < 0.75) { n.pos.x -= dxp / dp * (0.75 - dp); n.pos.z -= dzp / dp * (0.75 - dp); }
-          n.yaw = lerpAng(n.yaw, Math.atan2(tx - ox, tz - oz), dt * 7);
+          n.yaw = lerpAng(n.yaw, Math.atan2(tx - ox, tz - oz), dt * 3.6);
           const moved = Math.hypot(n.pos.x - ox, n.pos.z - oz);
           n.stuck = moved < sp * dt * 0.3 ? n.stuck + dt : 0;
           if (n.stuck > 2.5) { n.pos.x = tx; n.pos.z = tz; n.stuck = 0; }
         }
       } else if (n.beh) {
-        n.wait -= dt;
+        n.wait -= dt; n.cur = 0; n.ph += dt;
         if (n.mode === 'idle' && dp < 6) lookYaw = angDiff(Math.atan2(dxp, dzp), n.yaw);
+        else if (n.mode === 'idle') lookYaw = Math.sin(n.ph * 0.45) * 0.55 + Math.sin(n.ph * 0.17 + 2) * 0.25;   // 서 있을 때도 천천히 주위를 둘러본다
         if (n.wait <= 0 && ['wander', 'work', 'patrol'].includes(n.beh.kind)) this.next(n);
       }
       const ground = n.mode === 'sit' ? 0 : W.support(n.pos.x, n.pos.z, (n.beh && n.beh.y != null ? n.beh.y : 0) + 0.5);
