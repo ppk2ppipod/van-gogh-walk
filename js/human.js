@@ -1,314 +1,335 @@
 import * as THREE from 'three';
 import * as T from './textures.js';
-import { sampleGeo } from './world.js';
 
-// 일러스트 느낌의 인물: 둥근 캡슐 관절, 곡선 몸통, 휘날리는 코트 자락, 겹쳐 움직이는 애니메이션
-const gc = {};
-const G = (k, f) => gc[k] || (gc[k] = f());
+// 인물: 뼈대에 피부(한 덩어리의 매끈한 몸)가 붙은 모델.
+// 관절이 꺾여도 이음매가 없고, 코트 자락·치마는 다리에 연결돼 함께 움직인다.
+// 셀 셰이딩(끊어지는 명암) + 남색 윤곽선으로 일러스트 속 인물처럼 그린다.
+
+// ---------- 셀 셰이딩 재질 ----------
+let _cel, _brush;
+function celGradient() {
+  if (!_cel) { _cel = new THREE.DataTexture(new Uint8Array([118, 186, 255]), 3, 1, THREE.RedFormat); _cel.minFilter = _cel.magFilter = THREE.NearestFilter; _cel.needsUpdate = true; }
+  return _cel;
+}
 const matCache = {};
-function cloth(hex, side) {
-  const key = 'c' + hex + (side ? 'd' : '');
-  if (!matCache[key]) { matCache[key] = T.toon(T.clothTex(hex)); matCache[key].userData.hex = hex; if (side) matCache[key].side = THREE.DoubleSide; }
-  return matCache[key];
+function flat(hex) {
+  if (!matCache[hex]) matCache[hex] = new THREE.MeshToonMaterial({ color: hex, gradientMap: celGradient() });
+  return matCache[hex];
 }
-function flat(hex) { if (!matCache['f' + hex]) { const m = matCache['f' + hex] = new THREE.MeshToonMaterial({ color: hex, gradientMap: T.gradientMap() }); m.userData.hex = hex; m.userData.smooth = true; } return matCache['f' + hex]; }
-function mesh(geo, mat, x = 0, y = 0, z = 0, parent) {
-  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-  if (parent) parent.add(m); return m;
+function bodyMaterial() {
+  if (!matCache.body) {
+    _brush = T.detailTex();
+    // 색은 꼭짓점마다(옷·피부 구역), 그 위에 옅은 붓결. 붓결 텍스처가 회색이라 밝기를 보정한다
+    matCache.body = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: celGradient(), map: _brush, color: new THREE.Color(1.58, 1.58, 1.58) });
+  }
+  return matCache.body;
 }
-const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 5, 12);
-// 부위의 표면에 작은 붓자국 조각들을 구워 만든다 (부위의 자식으로 붙어 함께 움직인다)
-const dabCache = {};
-function dabGeo(geo, hex, smooth, backOnly) {
-  const key = geo.uuid + hex + (backOnly ? 'b' : ''); if (dabCache[key] !== undefined) return dabCache[key];
-  if (!geo.boundingSphere) geo.computeBoundingSphere();
-  const R = geo.boundingSphere.radius;
-  if (R < 0.045) return (dabCache[key] = null);
-  const probe = sampleGeo(geo, 1, Math.random), n = Math.round(Math.max(8, Math.min(170, probe.area * (smooth ? 300 : 430))));
-  const pts = sampleGeo(geo, n, Math.random), base = new THREE.Color(hex), c = new THREE.Color();
-  const len0 = Math.max(0.055, Math.min(0.15, R * 0.58)), pos = [], nor = [], uv = [], col = [], idx = [];
-  let qi = 0;
-  pts.forEach((p) => {
-    const [x, y, z, nx, ny, nz] = p;
-    if (backOnly && z > 0.015 && y < 0.06) return;   // 이마 아래 얼굴 앞쪽은 비워 둔다
-    const i = qi++;
-    let tx = (Math.random() - 0.5) * 1.0, ty = 1, tz = (Math.random() - 0.5) * 1.0;
-    const d = tx * nx + ty * ny + tz * nz; tx -= d * nx; ty -= d * ny; tz -= d * nz;
-    let l = Math.hypot(tx, ty, tz); if (l < 1e-3) { tx = 1; ty = 0; tz = 0; l = 1; } tx /= l; ty /= l; tz /= l;
-    const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
-    const L = len0 * (0.7 + Math.random() * 0.7) / 2, Wd = L * (0.4 + Math.random() * 0.25), off = smooth ? 0.002 + Math.random() * 0.006 : 0.004 + Math.random() * 0.02, a = (Math.random() * 4) | 0;
-    // 옷 색은 은은하게만 흔든다 (얼룩덜룩한 위장 무늬처럼 보이지 않게). 피부는 더 은은하게
-    if (smooth) c.copy(base).offsetHSL((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.1, -0.04 + Math.random() * 0.09);
-    else c.copy(base).offsetHSL((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.14, -0.05 + Math.random() * 0.15);
-    const cx = x + nx * off, cy = y + ny * off, cz = z + nz * off;
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
-      pos.push(cx + tx * L * sx + bx * Wd * sy, cy + ty * L * sx + by * Wd * sy, cz + tz * L * sx + bz * Wd * sy);
-      nor.push(nx, ny, nz); uv.push(((sx > 0 ? 1 : 0) + a) * 0.25, sy > 0 ? 1 : 0); col.push(c.r, c.g, c.b);
+function outlineMaterial() {
+  if (!matCache.outline) {
+    const m = new THREE.MeshBasicMaterial({ color: 0x1a2352, side: THREE.BackSide });
+    m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3( position ) + normalize( normal ) * 0.0105;'); };
+    m.customProgramCacheKey = () => 'figOutline';
+    matCache.outline = m;
+  }
+  return matCache.outline;
+}
+
+// ---------- 뼈대 ----------
+const B = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4, armL: 5, foreL: 6, handL: 7, armR: 8, foreR: 9, handR: 10, thighL: 11, shinL: 12, footL: 13, thighR: 14, shinR: 15, footR: 16 };
+const HIP_Y = 0.92, KNEE_Y = 0.50, ANKLE_Y = 0.08, THIGH = HIP_Y - KNEE_Y, SHIN = KNEE_Y - ANKLE_Y;
+const REST = [
+  [0, HIP_Y, 0, -1], [0, 1.06, 0, 0], [0, 1.24, 0, 1], [0, 1.49, 0, 2], [0, 1.56, 0, 3],
+  [0.2, 1.43, 0, 2], [0.2, 1.15, 0, 5], [0.2, 0.89, 0, 6],
+  [-0.2, 1.43, 0, 2], [-0.2, 1.15, 0, 8], [-0.2, 0.89, 0, 9],
+  [0.095, HIP_Y, 0, 0], [0.095, KNEE_Y, 0, 11], [0.095, ANKLE_Y, 0, 12],
+  [-0.095, HIP_Y, 0, 0], [-0.095, KNEE_Y, 0, 14], [-0.095, ANKLE_Y, 0, 15],
+];
+
+// ---------- 몸(피부) 만들기: 고리를 쌓아 만든 관들을 한 지오메트리로 ----------
+class Skin {
+  constructor() { this.p = []; this.c = []; this.uv = []; this.si = []; this.sw = []; this.idx = []; }
+  // rings: 아래에서 위로. {y, cx, cz, rx, rz, w(theta,x)->[[bone,weight]...], col(theta)->Color, rf(theta)->반지름 배율}
+  tube(rings, seg = 16, capBottom = false, capTop = false) {
+    const base = this.p.length / 3, tmp = new THREE.Color();
+    rings.forEach((r) => {
+      for (let j = 0; j < seg; j++) {
+        const th = j / seg * Math.PI * 2, k = r.rf ? r.rf(th) : 1;
+        const x = (r.cx || 0) + Math.sin(th) * r.rx * k, z = (r.cz || 0) + Math.cos(th) * r.rz * k;
+        this.p.push(x, r.y, z);
+        tmp.copy(typeof r.col === 'function' ? r.col(th) : r.col); const n = 0.96 + Math.random() * 0.08;
+        this.c.push(tmp.r * n, tmp.g * n, tmp.b * n); this.uv.push(j / seg * 3, r.y * 4);
+        this.weights(typeof r.w === 'function' ? r.w(th, x) : r.w);
+      }
     });
-    const o = i * 4; idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-  return (dabCache[key] = g);
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) {
+      const a = base + i * seg + j, b = base + i * seg + (j + 1) % seg, c = a + seg, d = b + seg;
+      this.idx.push(a, b, c, b, d, c);
+    }
+    const cap = (ri, top) => {
+      const r = rings[ri], ci = this.p.length / 3; tmp.copy(typeof r.col === 'function' ? r.col(0) : r.col);
+      this.p.push(r.cx || 0, r.y + (top ? 0.012 : -0.012), r.cz || 0); this.c.push(tmp.r, tmp.g, tmp.b); this.uv.push(0, r.y * 4);
+      this.weights(typeof r.w === 'function' ? r.w(0, r.cx || 0) : r.w);
+      for (let j = 0; j < seg; j++) { const a = base + ri * seg + j, b = base + ri * seg + (j + 1) % seg; if (top) this.idx.push(a, b, ci); else this.idx.push(b, a, ci); }
+    };
+    if (capBottom) cap(0, false); if (capTop) cap(rings.length - 1, true);
+  }
+  weights(w) {
+    const s = w.slice(0, 4), sum = s.reduce((a, b) => a + b[1], 0) || 1, I = [0, 0, 0, 0], Wt = [0, 0, 0, 0];
+    s.forEach((e, k) => { I[k] = e[0]; Wt[k] = e[1] / sum; });
+    this.si.push(...I); this.sw.push(...Wt);
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4));
+    g.setIndex(this.idx); g.computeVertexNormals();
+    return g;
+  }
 }
-function paintFigure(root) {
-  const list = []; root.traverse(o => { if (o.isMesh && o.material.userData && o.material.userData.hex) list.push(o); });
-  const mat = T.strokeMaterialBaked();
-  for (const m of list) { const g = dabGeo(m.geometry, m.material.userData.hex, m.material.userData.smooth, m.userData.backOnly); if (!g) continue; const d = new THREE.Mesh(g, mat); d.receiveShadow = true; m.add(d); }
-}
-function lathe(pts, seg = 16) { return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
-// 손으로 짠 듯한 넓은 밀짚모자 챙 (살짝 물결치고 끝이 말림)
+const lerp = (a, b, t) => a + (b - a) * t, clamp01 = v => Math.min(1, Math.max(0, v));
+const blend = (b0, b1, t) => { t = clamp01(t); return t <= 0 ? [[b0, 1]] : t >= 1 ? [[b1, 1]] : [[b0, 1 - t], [b1, t]]; };
+const front = (th, width) => { let d = Math.abs(th); if (d > Math.PI) d = Math.PI * 2 - d; return d < width; };   // 몸 앞쪽(정면 기준 ±width)
+
+function mesh(geo, mat, x, y, z, parent) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }
+const gc = {}; const G = (k, f) => gc[k] || (gc[k] = f());
 function brimGeo(R) {
-  const g = new THREE.CylinderGeometry(R, R * 1.02, 0.022, 40, 1);
-  const p = g.attributes.position;
+  const g = new THREE.CylinderGeometry(R, R * 1.02, 0.02, 40, 1), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x);
-    const k = Math.max(0, (r - 0.16) / (R - 0.16));
-    p.setY(i, p.getY(i) + k * k * 0.05 * Math.sin(a * 2 + 0.6) + k * k * 0.025 + k * 0.015 * Math.sin(a * 5));
+    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x), k = Math.max(0, (r - 0.14) / (R - 0.14));
+    p.setY(i, p.getY(i) + k * k * 0.045 * Math.sin(a * 2 + 0.6) + k * k * 0.022 + k * 0.012 * Math.sin(a * 5));
     const s = 1 + 0.04 * Math.sin(a * 3 + 1) * k; p.setX(i, x * s); p.setZ(i, z * s);
   }
   g.computeVertexNormals(); return g;
 }
 
+// look: { coat, coatLong, shirt, pants, skin, hair, beard, hat, hatColor, dress, apron, bag, lantern, scale, boots }
 export function makeHuman(look) {
   const L = { coat: '#3d64a8', shirt: '#efe6cf', pants: '#a87a3a', skin: '#e8b894', hair: '#c8642a', boots: '#5a3a22', hat: 'none', ...look };
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  const pelvis = new THREE.Group(); pelvis.position.y = 0.95; body.add(pelvis);
-  const spine = new THREE.Group(); spine.position.y = 0.0; pelvis.add(spine);
-  const chest = new THREE.Group(); chest.position.y = 0.28; spine.add(chest);
-  const topMat = L.dress && !L.coatTop ? cloth(L.dress) : cloth(L.coat);
+  const C = k => new THREE.Color(L[k]);
+  const cSkin = C('skin'), cPants = C('pants'), cBoots = C('boots'), cShirt = C('shirt'), cTop = new THREE.Color(L.dress || L.coat), cApron = new THREE.Color('#f0ece0');
+  const fem = !!L.dress, pad = fem ? 0.004 : 0.018;         // 겉옷 두께
+  const sh = fem ? 0.86 : 1;                                 // 어깨 너비
+  const S = new Skin();
 
-  // 허리~골반 (둥근 몸통 아랫부분)
-  const hips = mesh(G('hips', () => lathe([[0.001, -0.08], [0.15, -0.06], [0.175, 0.02], [0.17, 0.14], [0.155, 0.3], [0.001, 0.3]])), L.dress || L.coatLong ? topMat : cloth(L.pants), 0, 0, 0, spine);
-  if (!L.dress) { const belt = mesh(G('beltfront', () => new THREE.BoxGeometry(0.17, 0.2, 0.03)), cloth(L.pants), 0, 0.0, 0.13, spine); const buckle = mesh(G('belt', () => new THREE.BoxGeometry(0.18, 0.04, 0.035)), flat('#4a2e18'), 0, 0.09, 0.135, spine); }
-  hips.scale.z = 0.78;
-  // 가슴 (어깨로 갈수록 넓어지는 곡선)
-  const torso = mesh(G('torso', () => lathe([[0.001, -0.14], [0.165, -0.12], [0.19, 0.02], [0.215, 0.18], [0.205, 0.3], [0.12, 0.37], [0.001, 0.38]])), topMat, 0, 0, 0, chest);
-  torso.scale.z = 0.74;
-  if (!L.dress) {
-    // 열린 코트 사이로 보이는 셔츠 + 깃
-    const sh = mesh(G('shirtV', () => new THREE.BoxGeometry(0.13, 0.4, 0.03)), cloth(L.shirt), 0, 0.12, 0.148, chest);
-    sh.rotation.x = -0.08;
-    for (const s of [-1, 1]) {
-      const lap = mesh(G('lapel', () => new THREE.BoxGeometry(0.07, 0.26, 0.025)), topMat, s * 0.075, 0.2, 0.13, chest);
-      lap.position.z = 0.158; lap.rotation.z = s * 0.38; lap.rotation.x = -0.12;
-    }
-    const col = mesh(G('collar', () => new THREE.TorusGeometry(0.085, 0.028, 6, 14, Math.PI * 1.3)), topMat, 0, 0.35, -0.005, chest);
-    col.rotation.x = Math.PI / 2; col.rotation.z = Math.PI * 0.35 + Math.PI;
+  // --- 몸통 (골반 → 어깨 → 목 → 머리) ---
+  const torsoW = y => y <= 0.95 ? [[B.hips, 1]] : y < 1.08 ? blend(B.hips, B.spine, (y - 0.95) / 0.13) : y < 1.3 ? blend(B.spine, B.chest, (y - 1.08) / 0.2) : y <= 1.47 ? [[B.chest, 1]] : y < 1.53 ? blend(B.chest, B.neck, (y - 1.47) / 0.06) : blend(B.neck, B.head, (y - 1.53) / 0.03);
+  const torsoCol = y => th => {
+    if (fem) return (L.apron && y < 1.1 && front(th, 0.62)) ? cApron : cTop;
+    if (y > 1.0 && y < 1.43 && front(th, 0.3 - (1.43 - y) * 0.28)) return cShirt;     // 열린 코트 사이의 셔츠 (V자)
+    if (y <= 1.0 && front(th, 0.34)) return cPants;                                    // 허리띠 아래로 보이는 바지
+    return cTop;
+  };
+  const T0 = [[0.86, 0.135, 0.1], [0.92, 0.15, 0.108], [1.0, 0.146, 0.105], [1.08, 0.132, 0.096], [1.18, 0.146, 0.102], [1.3, 0.166 * sh, 0.112], [1.4, 0.176 * sh, 0.106], [1.455, 0.158 * sh, 0.09], [1.495, 0.075, 0.064]];
+  S.tube(T0.map(([y, rx, rz]) => ({ y, rx: rx + pad, rz: rz + pad + (fem && y > 1.2 && y < 1.4 ? 0.012 : 0), w: torsoW(y), col: torsoCol(y) })), 18, true, false);
+  S.tube([[1.47, 0.056, 0.056], [1.5, 0.05, 0.052], [1.53, 0.047, 0.05], [1.56, 0.048, 0.052]].map(([y, rx, rz]) => ({ y, rx, rz, w: torsoW(y), col: cSkin })), 12);
+  // 머리: 턱이 갸름한 달걀형
+  S.tube([[1.535, 0.03, 0.036, 0.012], [1.555, 0.066, 0.074, 0.01], [1.59, 0.09, 0.1, 0.006], [1.64, 0.1, 0.11, 0], [1.69, 0.098, 0.108, -0.004], [1.73, 0.08, 0.09, -0.006], [1.755, 0.048, 0.055, -0.006]]
+    .map(([y, rx, rz, cz]) => ({ y, rx, rz, cz, w: [[B.head, 1]], col: cSkin })), 16, true, true);
+
+  // --- 팔 (손목 → 어깨), 팔꿈치는 두 뼈가 섞여 부드럽게 휜다 ---
+  const sleeve = fem ? cTop : cTop;
+  for (const s of [1, -1]) {
+    const up = s > 0 ? B.armL : B.armR, lo = s > 0 ? B.foreL : B.foreR, cx = s * 0.2 * (fem ? 0.9 : 1);
+    const w = y => y <= 1.09 ? [[lo, 1]] : y < 1.21 ? blend(lo, up, (y - 1.09) / 0.12) : y < 1.4 ? [[up, 1]] : [[up, 0.7], [B.chest, 0.3]];
+    S.tube([[0.9, 0.036, 0.034], [0.98, 0.043, 0.04], [1.08, 0.048, 0.045], [1.15, 0.047, 0.046], [1.22, 0.052, 0.05], [1.33, 0.06, 0.057], [1.41, 0.064, 0.06], [1.455, 0.045, 0.045]]
+      .map(([y, rx, rz]) => ({ y, cx, rx: rx + pad * 0.7, rz: rz + pad * 0.7, w: w(y), col: y < 0.905 ? cSkin : sleeve })), 12, true, true);
   }
-  // 목 · 머리
-  mesh(G('neck', () => cap(0.052, 0.06)), flat(L.skin), 0, 0.38, 0.0, chest);
-  const neck = new THREE.Group(); neck.position.y = 0.40; chest.add(neck);
-  const head = new THREE.Group(); head.position.y = 0.05; neck.add(head);
-  const skull = mesh(G('head', () => new THREE.SphereGeometry(0.122, 18, 14)), flat(L.skin), 0, 0.06, 0, head);
-  skull.scale.set(0.93, 1.08, 1.0);
-  const jaw = mesh(G('jaw', () => new THREE.SphereGeometry(0.09, 14, 10)), flat(L.skin), 0, 0.0, 0.025, head);
-  jaw.scale.set(1, 0.9, 1);
-  for (const s of [-1, 1]) mesh(G('ear', () => new THREE.SphereGeometry(0.028, 8, 6)), flat(L.skin), s * 0.115, 0.055, -0.005, head).scale.set(0.5, 1, 0.8);
+  // --- 다리 (발목 → 엉덩이) ---
+  for (const s of [1, -1]) {
+    const th = s > 0 ? B.thighL : B.thighR, sn = s > 0 ? B.shinL : B.shinR, cx = s * 0.095;
+    const w = y => y <= 0.42 ? [[sn, 1]] : y < 0.58 ? blend(sn, th, (y - 0.42) / 0.16) : y < 0.84 ? [[th, 1]] : [[th, 0.65], [B.hips, 0.35]];
+    const loose = fem ? 0.85 : 1.16;   // 헐렁한 바지
+    S.tube([[0.08, 0.05, 0.055], [0.17, 0.052, 0.056], [0.28, 0.066, 0.068], [0.42, 0.06, 0.062], [0.5, 0.064, 0.066], [0.6, 0.074, 0.076], [0.76, 0.086, 0.088], [0.9, 0.09, 0.092]]
+      .map(([y, rx, rz]) => ({ y, cx, rx: rx * (y > 0.2 ? loose : 1.05), rz: rz * (y > 0.2 ? loose : 1.05), w: w(y), col: y < 0.19 ? cBoots : cPants })), 12, true, true);
+  }
+  // --- 코트 자락 / 치마: 골반과 양쪽 다리에 나눠 붙어서 걸으면 따라 흔들리고, 앉으면 무릎에서 늘어진다 ---
+  const drapeW = (y) => (th, x) => {
+    const side = clamp01(x / 0.11 * 0.5 + 0.5), t = clamp01((HIP_Y - y) / THIGH);
+    if (y >= KNEE_Y) { const k = t * 0.82; return [[B.hips, 1 - k], [B.thighL, k * side], [B.thighR, k * (1 - side)]]; }
+    const u = clamp01((KNEE_Y - y) / SHIN) * 0.9;
+    return [[B.hips, 0.14], [B.thighL, 0.86 * (1 - u) * side], [B.thighR, 0.86 * (1 - u) * (1 - side)], [side > 0.5 ? B.shinL : B.shinR, 0.86 * u]];
+  };
+  if (L.coatLong && !fem) {
+    S.tube([[0.5, 0.215, 0.17], [0.62, 0.2, 0.156], [0.78, 0.178, 0.132], [0.9, 0.166, 0.122], [0.94, 0.168, 0.126]]
+      .map(([y, rx, rz]) => ({ y, rx, rz, w: drapeW(y), col: th => front(th, 0.34) ? cPants : cTop, rf: th => front(th, 0.3) ? 0.6 : front(th, 0.4) ? 0.85 : 1 })), 20);
+  }
+  if (fem) {
+    S.tube([[0.1, 0.3, 0.27], [0.3, 0.262, 0.232], [0.5, 0.222, 0.19], [0.7, 0.182, 0.146], [0.86, 0.158, 0.118], [0.94, 0.152, 0.11]]
+      .map(([y, rx, rz]) => ({ y, rx, rz, w: drapeW(y), col: th => (L.apron && front(th, 0.62)) ? cApron : cTop })), 20);
+  }
+
+  const geo = S.build();
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const bones = REST.map(() => new THREE.Bone());
+  REST.forEach(([x, y, z, par], i) => { if (par < 0) bones[i].position.set(x, y, z); else { bones[i].position.set(x - REST[par][0], y - REST[par][1], z - REST[par][2]); bones[par].add(bones[i]); } });
+  const skeleton = new THREE.Skeleton(bones);
+  const skin = new THREE.SkinnedMesh(geo, bodyMaterial()); skin.castShadow = true; skin.receiveShadow = true; skin.frustumCulled = false;
+  skin.add(bones[0]); body.add(skin); skin.updateMatrixWorld(true); skin.bind(skeleton);
+  const line = new THREE.SkinnedMesh(geo, outlineMaterial()); line.frustumCulled = false; body.add(line); line.bind(skeleton, skin.bindMatrix);
+
+  // --- 얼굴·머리카락·모자 (머리뼈에 붙는다) ---
+  const head = bones[B.head], hy = 0.085;   // 머리 중심 높이(머리뼈 기준)
+  const eyeG = G('eye', () => new THREE.SphereGeometry(0.011, 8, 6));
+  for (const s of [-1, 1]) {
+    const e = mesh(eyeG, flat('#1c2140'), s * 0.037, hy + 0.012, 0.097, head); e.scale.set(1, 1.25, 0.5);
+    const br = mesh(G('brow', () => new THREE.BoxGeometry(0.034, 0.007, 0.008)), flat(L.hair || '#3a2a1a'), s * 0.038, hy + 0.036, 0.101, head); br.rotation.z = -s * 0.12; br.rotation.y = s * 0.3;
+    mesh(G('ear', () => new THREE.SphereGeometry(0.02, 8, 6)), flat(L.skin), s * 0.099, hy - 0.002, 0.0, head).scale.set(0.45, 1, 0.7);
+  }
+  const nose = mesh(G('nose', () => new THREE.ConeGeometry(0.015, 0.044, 6)), flat(L.skin), 0, hy - 0.012, 0.113, head); nose.rotation.x = Math.PI / 2 + 0.55;
+  if (!L.beard) mesh(G('mouth', () => new THREE.BoxGeometry(0.03, 0.005, 0.006)), flat('#8a4a3a'), 0, hy - 0.048, 0.097, head);
   if (L.hair) {
-    const hm = cloth(L.hair);
-    const hr = mesh(G('hair', () => new THREE.SphereGeometry(0.128, 14, 12)), hm, 0, 0.09, -0.03, head); hr.scale.set(1, 0.92, 1); hr.userData.backOnly = true;
-    // 삐죽한 옆·뒷머리 (일러스트처럼)
-    for (const [x, y, z, s] of [[0.1, 0.03, -0.05, 0.05], [-0.1, 0.03, -0.05, 0.05], [0.06, 0.0, -0.1, 0.055], [-0.06, 0.0, -0.1, 0.055], [0, 0.02, -0.12, 0.06]])
-      mesh(G('tuft' + s, () => new THREE.SphereGeometry(s, 8, 6)), hm, x, y, z, head);
+    const hm = flat(L.hair), hr = mesh(G('hair', () => new THREE.SphereGeometry(0.108, 16, 12)), hm, 0, hy + 0.03, -0.04, head); hr.scale.set(1.02, 0.98, 1.0);
+    for (const s of [-1, 1]) mesh(G('sideburn', () => new THREE.SphereGeometry(0.03, 8, 6)), hm, s * 0.093, hy - 0.01, 0.012, head).scale.set(0.5, 1.5, 1);
+    if (fem || L.hat === 'bun') mesh(G('bun', () => new THREE.SphereGeometry(0.055, 10, 8)), hm, 0, hy + 0.06, -0.11, head);
   }
   if (L.beard) {
-    const bm = cloth(L.beard);
-    const b = mesh(G('beard', () => new THREE.SphereGeometry(0.092, 12, 10)), bm, 0, -0.03, 0.045, head); b.scale.set(1.06, 0.92, 0.8);
-    const mu = mesh(G('mous', () => new THREE.CapsuleGeometry(0.018, 0.06, 3, 6)), bm, 0, 0.018, 0.112, head); mu.rotation.z = Math.PI / 2;
+    const bm = flat(L.beard), b = mesh(G('beard', () => new THREE.SphereGeometry(0.075, 14, 10)), bm, 0, hy - 0.058, 0.04, head); b.scale.set(1.12, 0.92, 0.86);
+    const mu = mesh(G('mous', () => new THREE.CapsuleGeometry(0.014, 0.05, 3, 6)), bm, 0, hy - 0.034, 0.103, head); mu.rotation.z = Math.PI / 2;
   }
-  const eyeG = G('eye', () => new THREE.SphereGeometry(0.012, 8, 6));
-  for (const s of [-1, 1]) {
-    mesh(eyeG, flat('#1e2440'), s * 0.042, 0.068, 0.119, head);
-    const brow = mesh(G('brow', () => new THREE.BoxGeometry(0.04, 0.01, 0.01)), cloth(L.hair || '#3a2a1a'), s * 0.043, 0.093, 0.108, head); brow.position.z = 0.124; brow.rotation.z = -s * 0.15;
-  }
-  const nose = mesh(G('nose', () => new THREE.ConeGeometry(0.02, 0.05, 6)), flat(L.skin), 0, 0.04, 0.125, head); nose.rotation.x = Math.PI / 2 + 0.3;
-  // 모자
-  const hat = new THREE.Group(); hat.position.y = 0.02; head.add(hat);
+  const hat = new THREE.Group(); hat.position.y = 0.062; head.add(hat);
   if (L.hat === 'straw') {
-    const m = cloth(L.hatColor || '#e0b850', true);
-    const brim = mesh(G('brim', () => brimGeo(0.33)), m, 0, 0.145, 0, hat); brim.rotation.x = -0.1;
-    mesh(G('crown', () => lathe([[0.001, 0], [0.155, 0], [0.15, 0.08], [0.135, 0.14], [0.08, 0.165], [0.001, 0.17]], 16)), m, 0, 0.15, -0.01, hat);
-    mesh(G('band', () => new THREE.CylinderGeometry(0.155, 0.157, 0.035, 18)), flat('#7a4a26'), 0, 0.17, -0.01, hat);
+    const m = flat(L.hatColor || '#e0b850');
+    const brim = mesh(G('brim', () => brimGeo(0.29)), m, 0, 0.12, 0, hat); brim.rotation.x = -0.1; brim.material = G('strawDS' + (L.hatColor || ''), () => { const d = m.clone(); d.side = THREE.DoubleSide; return d; });
+    mesh(G('crown', () => new THREE.LatheGeometry([[0.001, 0], [0.128, 0], [0.124, 0.07], [0.112, 0.118], [0.066, 0.14], [0.001, 0.144]].map(p => new THREE.Vector2(p[0], p[1])), 18)), m, 0, 0.125, -0.008, hat);
+    mesh(G('band', () => new THREE.CylinderGeometry(0.13, 0.131, 0.03, 18)), flat('#7a4a26'), 0, 0.142, -0.008, hat);
   } else if (L.hat === 'cap') {
-    mesh(G('cap', () => lathe([[0.001, 0], [0.13, 0], [0.135, 0.1], [0.12, 0.13], [0.001, 0.13]])), cloth(L.hatColor || '#2a3f78'), 0, 0.1, 0, hat);
-    const v = mesh(G('visor', () => new THREE.CylinderGeometry(0.09, 0.09, 0.012, 12, 1, false, -Math.PI / 2, Math.PI)), flat('#1a1a22'), 0, 0.11, 0.08, hat); v.rotation.x = 0.15;
-    mesh(G('capband', () => new THREE.CylinderGeometry(0.133, 0.133, 0.025, 14)), flat('#d8b040'), 0, 0.13, 0, hat);
+    mesh(G('cap', () => new THREE.LatheGeometry([[0.001, 0], [0.112, 0], [0.116, 0.085], [0.104, 0.11], [0.001, 0.112]].map(p => new THREE.Vector2(p[0], p[1])), 16)), flat(L.hatColor || '#2a3f78'), 0, 0.085, 0, hat);
+    const v = mesh(G('visor', () => new THREE.CylinderGeometry(0.08, 0.08, 0.01, 12, 1, false, -Math.PI / 2, Math.PI)), flat('#1a1a22'), 0, 0.092, 0.07, hat); v.rotation.x = 0.15;
   } else if (L.hat === 'bonnet') {
-    const b = mesh(G('bonnet', () => new THREE.SphereGeometry(0.14, 12, 10)), cloth(L.hatColor || '#f2ede0'), 0, 0.1, -0.035, hat); b.scale.set(1.05, 0.92, 1.08);
+    mesh(G('bonnet', () => new THREE.SphereGeometry(0.118, 14, 10)), flat(L.hatColor || '#f2ede0'), 0, 0.048, -0.03, hat).scale.set(1.05, 0.95, 1.1);
   } else if (L.hat === 'bowler') {
-    const m = cloth(L.hatColor || '#22222c');
-    mesh(G('bowl', () => new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)), m, 0, 0.13, 0, hat);
-    mesh(G('bbrim', () => brimGeo(0.19)), m, 0, 0.13, 0, hat);
+    const m = flat(L.hatColor || '#22222c');
+    mesh(G('bowl', () => new THREE.SphereGeometry(0.112, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)), m, 0, 0.1, 0, hat);
+    mesh(G('bbrim', () => brimGeo(0.165)), m, 0, 0.1, 0, hat);
   } else if (L.hat === 'kepi') {
-    const k = mesh(G('kepi', () => new THREE.CylinderGeometry(0.105, 0.128, 0.15, 14)), cloth(L.hatColor || '#c83a2a'), 0, 0.18, -0.01, hat); k.rotation.x = -0.15;
-  } else if (L.hat === 'bun') {
-    mesh(G('bun', () => new THREE.SphereGeometry(0.065, 8, 8)), cloth(L.hair), 0, 0.14, -0.1, hat);
+    mesh(G('kepi', () => new THREE.CylinderGeometry(0.092, 0.11, 0.13, 14)), flat(L.hatColor || '#c83a2a'), 0, 0.145, -0.008, hat).rotation.x = -0.14;
   }
-  // 팔 (둥근 캡슐로 이어짐)
-  const arm = (side) => {
-    const sh = new THREE.Group(); sh.position.set(side * 0.235, 0.29, 0); chest.add(sh);
-    const sleeve = L.dress && !L.coatTop ? cloth(L.dress) : cloth(L.coat);
-    mesh(G('shoulder', () => new THREE.SphereGeometry(0.078, 10, 8)), sleeve, 0, 0, 0, sh);
-    mesh(G('uarm', () => cap(0.068, 0.2)), sleeve, 0, -0.15, 0, sh);
-    const el = new THREE.Group(); el.position.y = -0.3; sh.add(el);
-    mesh(G('farm', () => cap(0.062, 0.17)), sleeve, 0, -0.13, 0, el);
-    mesh(G('cuff', () => new THREE.CylinderGeometry(0.068, 0.07, 0.05, 10)), sleeve, 0, -0.235, 0, el);
-    const hand = mesh(G('hand', () => new THREE.SphereGeometry(0.052, 10, 8)), flat(L.skin), 0, -0.29, 0.005, el);
-    hand.scale.set(0.85, 1.15, 0.7);
-    return { sh, el };
-  };
-  const aL = arm(1), aR = arm(-1);
-  // 다리 (헐렁한 바지)
-  const leg = (side) => {
-    const hip = new THREE.Group(); hip.position.set(side * 0.095, -0.03, 0); pelvis.add(hip);
-    mesh(G('thigh', () => cap(0.098, 0.27)), cloth(L.pants), 0, -0.22, 0, hip);
-    const kn = new THREE.Group(); kn.position.y = -0.44; hip.add(kn);
-    mesh(G('shin', () => cap(0.084, 0.26)), cloth(L.pants), 0, -0.2, 0, kn);
-    mesh(G('pcuff', () => new THREE.CylinderGeometry(0.088, 0.095, 0.06, 10)), cloth(L.pants), 0, -0.37, 0, kn);
-    const ft = new THREE.Group(); ft.position.y = -0.42; kn.add(ft);
-    const boot = mesh(G('boot', () => new THREE.SphereGeometry(0.08, 12, 8)), cloth(L.boots), 0, -0.03, 0.045, ft); boot.scale.set(0.95, 0.7, 1.75);
-    mesh(G('sole', () => new THREE.BoxGeometry(0.13, 0.025, 0.27)), flat('#2a1e18'), 0, -0.075, 0.045, ft);
-    return { hip, kn, ft };
-  };
-  const lL = leg(1), lR = leg(-1);
-  // 코트 자락: 좌우 두 장, 다리 따라 흔들리고 점프·달리기 때 펄럭임
-  const flaps = [];
-  if (L.coatLong) {
-    for (const side of [1, -1]) {
-      const pv = new THREE.Group(); pv.position.set(0, 0.02, 0); pelvis.add(pv);
-      const t0 = side > 0 ? 0.5 : Math.PI, len = Math.PI - 0.5;
-      const g = G('flap' + side, () => {
-        const geo = new THREE.CylinderGeometry(0.19, 0.31, 0.64, 12, 3, true, t0, len);
-        const p = geo.attributes.position;
-        for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i); const k = (0.32 - y) / 0.64; p.setX(i, x + Math.sin(z * 18 + y * 9) * 0.012 * k); }
-        geo.computeVertexNormals(); return geo;
-      });
-      const m = mesh(g, cloth(L.coat, true), 0, -0.3, 0, pv); m.scale.z = 0.82;
-      flaps.push({ pv, side });
-    }
+  // --- 손 · 신발 · 소품 ---
+  for (const s of [1, -1]) {
+    mesh(G('hand', () => new THREE.SphereGeometry(0.042, 10, 8)), flat(L.skin), 0, -0.035, 0.004, bones[s > 0 ? B.handL : B.handR]).scale.set(0.8, 1.3, 0.62);
+    const ft = bones[s > 0 ? B.footL : B.footR];
+    mesh(G('boot', () => new THREE.SphereGeometry(0.066, 12, 8)), flat(L.boots), 0, -0.035, 0.05, ft).scale.set(0.92, 0.68, 1.75);
+    mesh(G('sole', () => new THREE.BoxGeometry(0.105, 0.02, 0.23)), flat('#2a1e18'), 0, -0.07, 0.05, ft);
   }
-  let skirt = null;
-  if (L.dress) skirt = mesh(G('dress', () => lathe([[0.18, 0], [0.24, -0.25], [0.36, -0.6], [0.45, -0.88], [0.001, -0.88]], 18)), cloth(L.dress, true), 0, 0.02, 0, pelvis);
-  if (L.apron) { const ap = mesh(G('apron', () => new THREE.BoxGeometry(0.32, 0.6, 0.02)), cloth('#f0ece0'), 0, -0.26, 0.26, pelvis); ap.rotation.x = -0.2; }
   if (L.bag) {
-    const bag = mesh(G('bag', () => new THREE.CapsuleGeometry(0.1, 0.1, 4, 8)), cloth('#8a5228'), -0.26, -0.06, 0.02, pelvis);
-    bag.scale.set(0.45, 1, 1.15); bag.rotation.x = Math.PI / 2;
-    const flap = mesh(G('bagflap', () => new THREE.BoxGeometry(0.05, 0.12, 0.25)), cloth('#6a3c1e'), -0.3, 0.0, 0.02, pelvis);
-    const strap = mesh(G('strap', () => new THREE.BoxGeometry(0.045, 0.62, 0.02)), cloth('#6a3c1e'), 0.0, 0.12, 0.142, chest); strap.rotation.z = -0.68;
-    const strapB = mesh(G('strap', () => new THREE.BoxGeometry(0.045, 0.62, 0.02)), cloth('#6a3c1e'), 0.0, 0.12, -0.142, chest); strapB.rotation.z = 0.68;
+    const bag = mesh(G('bag', () => new THREE.CapsuleGeometry(0.095, 0.1, 4, 10)), flat('#8a5228'), -0.215, -0.07, 0.03, bones[B.hips]); bag.scale.set(0.42, 1, 1.1); bag.rotation.x = Math.PI / 2;
+    mesh(G('bagflap', () => new THREE.BoxGeometry(0.03, 0.11, 0.23)), flat('#6a3c1e'), -0.262, -0.02, 0.03, bones[B.hips]);
+    for (const z of [0.128, -0.118]) { const st = mesh(G('strap', () => new THREE.BoxGeometry(0.04, 0.6, 0.014)), flat('#6a3c1e'), 0.0, 0.03, z, bones[B.chest]); st.rotation.z = (z > 0 ? -1 : 1) * 0.66; }
   }
-  if (L.lantern) mesh(G('lantern', () => new THREE.BoxGeometry(0.12, 0.16, 0.12)), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.8, 0.7) }), 0, -0.4, 0, aR.el);
-  paintFigure(root);
+  if (L.lantern) mesh(G('lantern', () => new THREE.BoxGeometry(0.11, 0.15, 0.11)), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.8, 0.7) }), 0, -0.16, 0, bones[B.handR]);
   root.scale.setScalar(L.scale || 1);
 
-  // ---------- 애니메이션 ----------
-  const st = { phase: Math.random() * 6, t: Math.random() * 20, onStep: null, land: 0, wasAir: false, jumpT: 0 };
-  const keysA = ['py', 'px', 'pyaw', 'proll', 'sx', 'sy', 'sz', 'tl', 'tr', 'kl', 'kr', 'fl', 'fr', 'al', 'ar', 'alz', 'arz', 'el', 'er', 'hx', 'hy', 'hz', 'flapL', 'flapR', 'flare', 'hatx'];
-  const cur = {}; for (const k of keysA) cur[k] = 0; cur.py = 0.95;
+  // =====================================================================
+  //  동작: 자세 값을 정하고 → 부드럽게 따라가고 → 뼈에 적용
+  // =====================================================================
+  const st = { phase: Math.random() * 6, t: Math.random() * 20, onStep: null, land: 0, wasAir: false, lean: Math.random() < 0.5 ? 1 : -1, leanT: 6 + Math.random() * 8 };
+  const K = ['py', 'px', 'pz', 'pyaw', 'proll', 'ptilt', 'sx', 'sy', 'sz', 'tl', 'tr', 'kl', 'kr', 'fl', 'fr', 'tlz', 'trz', 'al', 'ar', 'alz', 'arz', 'el', 'er', 'hx', 'hy', 'hz', 'hatx'];
+  const cur = {}; for (const k of K) cur[k] = 0; cur.py = HIP_Y;
+  const legExtent = (t, k) => THIGH * Math.cos(t) + SHIN * Math.cos(t + k) + ANKLE_Y;   // 골반에서 발바닥까지의 높이
+
   function update(dt, s) {
-    st.t += dt;
-    const t = st.t;
-    const g = { py: 0.95, px: 0, pyaw: 0, proll: 0, sx: 0, sy: 0, sz: 0, tl: 0, tr: 0, kl: 0.04, kr: 0.04, fl: 0, fr: 0, al: 0.05, ar: 0.05, alz: 0.12, arz: -0.12, el: -0.2, er: -0.2, hx: 0, hy: s.lookYaw || 0, hz: 0, flapL: 0, flapR: 0, flare: 0.04, hatx: 0 };
+    st.t += dt; const t = st.t;
+    // py: null이면 디딘 발이 땅에 닿도록 자동으로 계산
+    const g = { py: null, px: 0, pz: 0, pyaw: 0, proll: 0, ptilt: 0, sx: 0, sy: 0, sz: 0, tl: 0, tr: 0, kl: 0.05, kr: 0.05, fl: null, fr: null, tlz: 0.02, trz: -0.02, al: 0.04, ar: 0.04, alz: 0.1, arz: -0.1, el: -0.18, er: -0.18, hx: 0, hy: s.lookYaw || 0, hz: 0, hatx: 0 };
     const air = s.mode === 'air';
     if (st.wasAir && !air) st.land = 1;
-    st.wasAir = air;
-    st.land = Math.max(0, st.land - dt * 4);
+    st.wasAir = air; st.land = Math.max(0, st.land - dt * 3.5);
     let rate = 9;
     switch (s.mode) {
       case 'walk': {
-        rate = 14;
-        const sp = s.speed, run = Math.max(0, Math.min(1, (sp - 3.3) / 2.5));
-        const amp = Math.min(1, sp / 3) * 0.5 + run * 0.32;
+        rate = 15;
+        const v = Math.max(0.2, s.speed), run = clamp01((v - 2.6) / 1.6);
+        const amp = Math.min(0.82, 0.2 + v * 0.17);                       // 다리가 벌어지는 각
+        const stepLen = 2 * (THIGH + SHIN) * Math.sin(amp) * (0.95 + run * 0.35);
         const prev = st.phase;
-        st.phase += dt * (2.2 + sp * 1.45);
+        st.phase += dt * v / stepLen * Math.PI;                          // 보폭에 맞춰 걸음 수를 정한다 → 발이 미끄러지지 않는다
         if (st.onStep && Math.floor(prev / Math.PI) !== Math.floor(st.phase / Math.PI)) st.onStep();
         const p = Math.sin(st.phase), c = Math.cos(st.phase);
-        g.tl = -p * amp; g.tr = p * amp;
-        g.kl = Math.max(0, c) * amp * 1.6 + 0.1 + run * 0.25; g.kr = Math.max(0, -c) * amp * 1.6 + 0.1 + run * 0.25;
-        g.fl = Math.max(0, p) * 0.35 * amp - 0.05; g.fr = Math.max(0, -p) * 0.35 * amp - 0.05;
-        g.al = p * amp * 0.9; g.ar = -p * amp * 0.9; g.alz = 0.1; g.arz = -0.1;
-        g.el = -0.3 - amp * 0.3 - Math.max(0, -p) * 0.4 - run * 0.6; g.er = -0.3 - amp * 0.3 - Math.max(0, p) * 0.4 - run * 0.6;
-        g.py = 0.95 - 0.04 * amp - run * 0.04 + Math.abs(c) * 0.05 * amp;
-        g.pyaw = p * 0.14 * amp; g.sy = -p * 0.24 * amp; g.proll = c * 0.045 * amp; g.sz = -c * 0.03 * amp;
-        g.sx = 0.05 + run * 0.18;
-        g.hy += p * 0.12 * amp; g.hx = Math.sin(st.phase * 2) * 0.03 - run * 0.08;
-        g.flapL = g.tl * 0.55; g.flapR = g.tr * 0.55; g.flare = 0.05 + run * 0.28 + amp * 0.05;
-        g.hatx = Math.sin(st.phase * 2) * 0.03;
+        // 넓적다리: 앞뒤로. 무릎: 발을 앞으로 가져올 때 접히고, 디딜 때는 살짝만 굽는다
+        g.tl = -p * amp - run * 0.12; g.tr = p * amp - run * 0.12;
+        const swing = (cc) => cc > 0 ? Math.pow(cc, 0.75) * (0.85 + run * 0.75) * Math.min(1, amp * 2) : (-cc) * 0.1;
+        g.kl = 0.08 + swing(c); g.kr = 0.08 + swing(-c);
+        // 발: 디딘 발은 바닥과 나란히, 뒤로 뻗을 때는 발끝으로 민다
+        g.fl = -(g.tl + g.kl) * 0.8 + Math.max(0, -p) * 0.25; g.fr = -(g.tr + g.kr) * 0.8 + Math.max(0, p) * 0.25;
+        // 골반: 내딛는 쪽이 앞으로 돌고, 발을 든 쪽이 조금 내려가고, 디딘 발 쪽으로 체중이 실린다
+        g.pyaw = -p * 0.11 * (0.5 + amp); g.proll = -c * 0.045; g.px = -c * 0.022; g.ptilt = 0.03 + run * 0.1;
+        // 윗몸은 골반과 반대로 비틀리고, 디딘 발 쪽으로 살짝 기운다
+        g.sy = p * 0.2 * (0.5 + amp); g.sz = c * 0.035; g.sx = 0.03 + run * 0.14;
+        // 팔: 다리와 반대로. 앞으로 갈 때 팔꿈치가 더 접힌다
+        const aa = amp * (0.7 + run * 0.5);
+        g.al = p * aa; g.ar = -p * aa; g.alz = 0.09 + run * 0.08; g.arz = -0.09 - run * 0.08;
+        g.el = -0.22 - Math.max(0, -p) * 0.45 * (0.5 + amp) - run * 1.05; g.er = -0.22 - Math.max(0, p) * 0.45 * (0.5 + amp) - run * 1.05;
+        // 머리는 흔들리지 않고 앞을 본다
+        g.hy += -g.sy * 0.75 - g.pyaw * 0.9; g.hx = -g.sx * 0.6 - g.ptilt * 0.5; g.hz = -g.sz * 0.6;
+        g.hatx = Math.sin(st.phase * 2) * 0.02;
         break;
       }
       case 'air': {
-        rate = 10;
-        const up = (s.vy ?? 0) > 0;
-        if (up) { g.tl = -1.0; g.kl = 1.35; g.tr = -0.15; g.kr = 0.45; g.fl = 0.4; g.fr = -0.2; g.flare = 0.45; }
-        else { g.tl = -0.45; g.kl = 0.5; g.tr = 0.15; g.kr = 0.25; g.flare = 0.75; }
-        g.al = -0.7; g.alz = 0.75; g.ar = -0.2; g.arz = -0.85; g.el = -0.6; g.er = -0.4;
-        g.sx = 0.12; g.hx = up ? -0.15 : 0.1; g.flapL = g.tl * 0.3 - 0.2; g.flapR = g.tr * 0.3 - 0.2; g.hatx = up ? 0.12 : -0.15;
+        rate = 11; const up = (s.vy ?? 0) > 0;
+        g.py = HIP_Y;
+        if (up) { g.tl = -1.0; g.kl = 1.4; g.tr = -0.1; g.kr = 0.5; g.fl = 0.5; g.fr = 0.3; }
+        else { g.tl = -0.5; g.kl = 0.55; g.tr = 0.12; g.kr = 0.25; g.fl = 0.1; g.fr = 0.2; }
+        g.al = -0.75; g.alz = 0.7; g.ar = -0.2; g.arz = -0.8; g.el = -0.6; g.er = -0.4; g.sx = 0.1; g.hx = up ? -0.15 : 0.12; g.hatx = up ? 0.1 : -0.14;
         break;
       }
       case 'sit':
-        g.py = (s.seatH ?? 0.5) + 0.02; g.tl = -1.45; g.tr = -1.4; g.kl = 1.45; g.kr = 1.55; g.fl = 0.05; g.fr = 0.05;
-        g.al = -0.55; g.ar = -0.5; g.el = -0.55; g.er = -0.6; g.alz = 0.05; g.arz = -0.05;
-        g.sx = 0.14 + Math.sin(t * 1.6) * 0.012; g.hx = -0.05 + Math.sin(t * 0.4) * 0.1; g.hy += Math.sin(t * 0.25) * 0.45;
-        g.flapL = -0.95; g.flapR = -0.95; g.flare = 0.3; break;
+        g.py = (s.seatH ?? 0.5) + 0.09; g.tl = -1.47; g.tr = -1.43; g.kl = 1.45; g.kr = 1.52; g.fl = 0.02; g.fr = -0.05; g.tlz = 0.07; g.trz = -0.07;
+        g.al = -0.42; g.ar = -0.38; g.el = -0.75; g.er = -0.8; g.alz = 0.05; g.arz = -0.05;
+        g.ptilt = -0.08; g.sx = 0.16 + Math.sin(t * 1.5) * 0.012; g.hx = -0.1 + Math.sin(t * 0.37) * 0.06; g.hy += Math.sin(t * 0.23) * 0.4; break;
       case 'ground':
-        g.py = 0.26; g.tl = -1.45; g.tr = -1.35; g.kl = 0.2; g.kr = 0.5; g.al = 0.55; g.ar = 0.5; g.alz = 0.35; g.arz = -0.35; g.el = -0.5; g.er = -0.5;
-        g.sx = -0.4; g.hx = -0.45; g.flapL = g.flapR = -1.2; g.flare = 0.4; break;
+        g.py = 0.2; g.tl = -1.45; g.tr = -1.3; g.kl = 0.15; g.kr = 0.6; g.fl = 0.3; g.fr = 0.1; g.al = 0.5; g.ar = 0.45; g.alz = 0.3; g.arz = -0.3; g.el = -0.45; g.er = -0.45;
+        g.ptilt = -0.25; g.sx = -0.2; g.hx = -0.3; break;
       case 'work':
-        g.sx = 0.85 + Math.sin(t * 1.6) * 0.08; g.tl = -0.35; g.tr = -0.05; g.kl = 0.45; g.kr = 0.25; g.py = 0.89;
-        g.al = -1.1 + Math.sin(t * 3) * 0.35; g.ar = -1.0 - Math.sin(t * 3) * 0.35; g.el = g.er = -0.35; g.hx = -0.3; g.sy = Math.sin(t * 1.5) * 0.15; break;
+        g.ptilt = 0.45; g.sx = 0.5 + Math.sin(t * 1.6) * 0.07; g.tl = -0.42; g.tr = -0.05; g.kl = 0.5; g.kr = 0.25;
+        g.al = -1.15 + Math.sin(t * 3) * 0.3; g.ar = -1.05 - Math.sin(t * 3) * 0.3; g.el = g.er = -0.35; g.hx = -0.35; g.sy = Math.sin(t * 1.5) * 0.14; break;
       case 'kneel':
-        g.py = 0.5; g.tl = g.tr = -0.25; g.kl = g.kr = 1.75; g.fl = g.fr = 0.6; g.sx = 0.65; g.sy = Math.sin(t * 2) * 0.1;
-        g.al = -1.0 + Math.sin(t * 4) * 0.25; g.ar = -1.0 - Math.sin(t * 4) * 0.25; g.el = g.er = -0.4; g.hx = -0.3; break;
-      case 'paint':
-        g.ar = -1.35 + Math.sin(t * 2.5) * 0.12; g.arz = -0.2 + Math.sin(t * 1.7) * 0.1; g.er = -0.5; g.al = -0.7; g.el = -1.2;
-        g.hy += Math.sin(t * 0.6) * 0.15; g.proll = Math.sin(t * 0.5) * 0.03; g.tl = 0.05; g.tr = -0.05; break;
-      case 'talk':
-        g.ar = -0.5 - Math.max(0, Math.sin(t * 2.2)) * 0.5; g.er = -0.9; g.hx = Math.sin(t * 3) * 0.05; g.sy = Math.sin(t * 1.3) * 0.08; g.proll = Math.sin(t * 0.6) * 0.03; break;
-      default: { // idle: 숨쉬기 · 체중 이동 · 가끔 고개 들어 하늘 보기 (캐릭터 시트처럼)
-        rate = 6;
-        const br = Math.sin(t * 1.7), sh = Math.sin(t * 0.45);
-        g.py = 0.95 + br * 0.005 - Math.abs(sh) * 0.01;
-        g.proll = sh * 0.04; g.px = sh * 0.025; g.sz = -sh * 0.03; g.sx = -0.03 + br * 0.012;
-        g.tl = 0.05 + sh * 0.04; g.tr = -0.05 + sh * 0.04; g.kl = 0.05 + Math.max(0, sh) * 0.16; g.kr = 0.05 + Math.max(0, -sh) * 0.16;
-        g.al = 0.06 + br * 0.02; g.ar = 0.06 - br * 0.02; g.el = -0.22; g.er = -0.22;
-        g.hy += Math.sin(t * 0.3) * 0.35; g.hx = Math.sin(t * 0.5) * 0.05;
-        const cyc = (t + 4) % 16;
-        if (s.skyLook && cyc > 9 && cyc < 13.5) {
-          g.hx = -0.6; g.hy *= 0.3; g.sx = -0.12;
-          if (!s.night || s.night < 0.5) { g.ar = -2.55; g.arz = -0.45; g.er = -1.55; } // 손차양
-          else { g.al = 0.15; g.ar = 0.15; }
+        g.py = 0.47; g.tl = g.tr = -0.3; g.kl = g.kr = 1.85; g.fl = g.fr = 0.9; g.ptilt = 0.25; g.sx = 0.45; g.sy = Math.sin(t * 2) * 0.1;
+        g.al = -1.0 + Math.sin(t * 4) * 0.22; g.ar = -1.0 - Math.sin(t * 4) * 0.22; g.el = g.er = -0.4; g.hx = -0.25; break;
+      default: {
+        // 서 있기: 한쪽 다리에 체중을 싣고(짝다리), 숨 쉬고, 가끔 발을 바꾼다
+        rate = 4.5;
+        st.leanT -= dt; if (st.leanT < 0) { st.lean = -st.lean; st.leanT = 7 + Math.random() * 9; }
+        const w = st.lean, br = Math.sin(t * 1.55);
+        g.px = -w * 0.028; g.proll = w * 0.05; g.sz = -w * 0.045; g.pyaw = w * 0.05; g.sy = -w * 0.03;
+        if (w > 0) { g.tl = -0.16; g.kl = 0.3; g.tlz = 0.07; g.tr = 0.02; g.kr = 0.02; }   // 왼쪽 다리를 풀어 살짝 굽힌다
+        else { g.tr = -0.16; g.kr = 0.3; g.trz = -0.07; g.tl = 0.02; g.kl = 0.02; }
+        g.sx = -0.02 + br * 0.012; g.ptilt = 0.01;
+        g.al = 0.05 + br * 0.015; g.ar = 0.05 - br * 0.015; g.el = -0.2 - br * 0.02; g.er = -0.2 + br * 0.02; g.alz = 0.1 + br * 0.008; g.arz = -0.1 - br * 0.008;
+        g.hy += Math.sin(t * 0.29) * 0.3 + w * 0.04; g.hx = Math.sin(t * 0.43) * 0.05; g.hz = w * 0.03;
+        if (s.mode === 'talk') { g.ar = -0.55 - Math.max(0, Math.sin(t * 2.1)) * 0.45; g.er = -1.0 - Math.sin(t * 2.1) * 0.15; g.arz = -0.14; g.hx = Math.sin(t * 2.6) * 0.045; g.sy += Math.sin(t * 1.2) * 0.06; }
+        else if (s.mode === 'paint') { g.ar = -1.3 + Math.sin(t * 2.4) * 0.12; g.arz = -0.22 + Math.sin(t * 1.7) * 0.1; g.er = -0.55; g.al = -0.6; g.el = -1.25; g.hy += Math.sin(t * 0.6) * 0.12; }
+        else {
+          const cyc = (t + 4) % 16;
+          if (s.skyLook && cyc > 9 && cyc < 13.5) {            // 고개 들어 하늘 보기 (낮에는 손차양)
+            g.hx = -0.55; g.hy *= 0.3; g.sx = -0.1;
+            if (!s.night || s.night < 0.5) { g.ar = -2.5; g.arz = -0.5; g.er = -1.5; }
+          }
         }
       }
     }
-    // 착지 반동
-    if (st.land > 0 && !air) { const l = st.land * st.land; g.py -= 0.13 * l; g.kl += 0.5 * l; g.kr += 0.5 * l; g.tl -= 0.25 * l; g.tr -= 0.25 * l; g.sx += 0.2 * l; g.flare += 0.3 * l; }
+    if (st.land > 0 && !air) { const l = st.land * st.land; g.kl += 0.6 * l; g.kr += 0.6 * l; g.tl -= 0.3 * l; g.tr -= 0.3 * l; g.sx += 0.18 * l; g.ptilt += 0.12 * l; }
+    // 부드럽게 따라가기
     const k = 1 - Math.exp(-dt * rate);
-    for (const key of keysA) cur[key] += (g[key] - cur[key]) * k;
-    pelvis.position.y = cur.py; pelvis.position.x = cur.px;
-    pelvis.rotation.set(0, cur.pyaw, cur.proll);
-    spine.rotation.set(cur.sx * 0.4, cur.sy * 0.4, cur.sz * 0.5);
-    chest.rotation.set(cur.sx * 0.6, cur.sy * 0.6, cur.sz * 0.5);
-    lL.hip.rotation.set(cur.tl, 0, 0); lR.hip.rotation.set(cur.tr, 0, 0);
-    lL.kn.rotation.x = cur.kl; lR.kn.rotation.x = cur.kr;
-    lL.ft.rotation.x = cur.fl; lR.ft.rotation.x = cur.fr;
-    aL.sh.rotation.set(cur.al, 0, cur.alz); aR.sh.rotation.set(cur.ar, 0, cur.arz);
-    aL.el.rotation.x = cur.el; aR.el.rotation.x = cur.er;
-    neck.rotation.x = cur.hx * 0.4;
-    head.rotation.set(cur.hx * 0.6, Math.max(-1.1, Math.min(1.1, cur.hy)), cur.hz);
+    for (const key of K) {
+      let target = g[key];
+      if (key === 'fl' && target === null) target = -(g.tl + g.kl) * 0.85;      // 발바닥은 바닥과 나란히
+      if (key === 'fr' && target === null) target = -(g.tr + g.kr) * 0.85;
+      if (key === 'py') continue;
+      cur[key] += (target - cur[key]) * k;
+    }
+    // 골반 높이: 서거나 걸을 때는 디딘 발이 바닥에 닿게
+    const pyT = g.py !== null ? g.py : Math.max(legExtent(cur.tl, cur.kl), legExtent(cur.tr, cur.kr)) - (st.land > 0 && !air ? 0 : 0.004);
+    cur.py += (pyT - cur.py) * (g.py !== null ? k : Math.min(1, dt * 22));
+    const b = bones;
+    b[B.hips].position.set(cur.px, cur.py, cur.pz); b[B.hips].rotation.set(cur.ptilt, cur.pyaw, cur.proll);
+    b[B.spine].rotation.set(cur.sx * 0.45, cur.sy * 0.4, cur.sz * 0.5); b[B.chest].rotation.set(cur.sx * 0.55, cur.sy * 0.6, cur.sz * 0.5);
+    b[B.neck].rotation.set(cur.hx * 0.4, cur.hy * 0.35, cur.hz * 0.4); b[B.head].rotation.set(cur.hx * 0.6, Math.max(-0.8, Math.min(0.8, cur.hy * 0.65)), cur.hz * 0.6);
+    b[B.thighL].rotation.set(cur.tl - cur.ptilt, 0, cur.tlz - cur.proll); b[B.thighR].rotation.set(cur.tr - cur.ptilt, 0, cur.trz - cur.proll);
+    b[B.shinL].rotation.x = cur.kl; b[B.shinR].rotation.x = cur.kr; b[B.footL].rotation.x = cur.fl; b[B.footR].rotation.x = cur.fr;
+    b[B.armL].rotation.set(cur.al, 0, cur.alz); b[B.armR].rotation.set(cur.ar, 0, cur.arz);
+    b[B.foreL].rotation.x = cur.el; b[B.foreR].rotation.x = cur.er;
     hat.rotation.x = cur.hatx;
-    for (const f of flaps) {
-      f.pv.rotation.x = (f.side > 0 ? cur.flapL : cur.flapR) * 0.9 + 0.04;
-      f.pv.rotation.z = f.side * cur.flare * 0.55;
-    }
-    if (skirt) {
-      const sitAmt = Math.min(1, Math.max(0, -(cur.tl + cur.tr) / 2.8));   // 0 서 있음 … 1 앉음
-      skirt.rotation.x = (cur.tl + cur.tr) * (0.2 + 0.2 * sitAmt);
-      skirt.scale.set(1 + 0.12 * sitAmt, 1 - 0.42 * sitAmt, 1 + 0.25 * sitAmt);
-      skirt.position.z = 0.1 * sitAmt;
-    }
   }
   return { root, body, update, st };
 }

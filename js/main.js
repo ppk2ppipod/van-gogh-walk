@@ -611,7 +611,7 @@ function updatePlayer(dt) {
   const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
   let mx = fx * f + rx * s, mz = fz * f + rz * s;
   const ml = Math.hypot(mx, mz);
-  const target = ml > 0 ? (run ? 6.0 : 3.1) : 0;
+  const target = ml > 0 ? (run ? 4.4 : 1.75) : 0;   // 실제 사람의 걷기·달리기 속도
   if (ml > 0) { mx /= ml; mz /= ml; p.yaw = lerpAng(p.yaw, Math.atan2(mx, mz), dt * 10); }
   const acc = p.grounded ? 12 : 4;
   p.vel.x += ((ml > 0 ? mx * target : 0) - p.vel.x) * Math.min(1, acc * dt);
