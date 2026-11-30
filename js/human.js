@@ -197,7 +197,8 @@ export function makeHuman(look) {
     mesh(G('cap', () => new THREE.LatheGeometry([[0.001, 0], [0.112, 0], [0.116, 0.085], [0.104, 0.11], [0.001, 0.112]].map(p => new THREE.Vector2(p[0], p[1])), 16)), flat(L.hatColor || '#2a3f78'), 0, 0.085, 0, hat);
     const v = mesh(G('visor', () => new THREE.CylinderGeometry(0.08, 0.08, 0.01, 12, 1, false, -Math.PI / 2, Math.PI)), flat('#1a1a22'), 0, 0.092, 0.07, hat); v.rotation.x = 0.15;
   } else if (L.hat === 'bonnet') {
-    mesh(G('bonnet', () => new THREE.SphereGeometry(0.118, 14, 10)), flat(L.hatColor || '#f2ede0'), 0, 0.048, -0.03, hat).scale.set(1.05, 0.95, 1.1);
+    // 두건: 뒤통수와 정수리만 감싸고 앞머리·얼굴은 드러난다
+    mesh(G('bonnet', () => new THREE.SphereGeometry(0.118, 14, 10)), flat(L.hatColor || '#f2ede0'), 0, 0.05, -0.062, hat).scale.set(1.0, 0.93, 1.02);
   } else if (L.hat === 'bowler') {
     const m = flat(L.hatColor || '#22222c');
     mesh(G('bowl', () => new THREE.SphereGeometry(0.112, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)), m, 0, 0.1, 0, hat);

@@ -124,7 +124,7 @@ const SCENES = [
     bound: circle(riverX(0) - 3, 3, 24),
     tour: [
       { p: [59.5, 15.5], look: [riverX(0), 3, 0], wait: 10 },
-      { p: [62.2, 9.5], look: [riverX(10) - 7, 0.4, 10.5], wait: 8 },
+      { p: [62.0, 12.6], look: [riverX(10) - 9, 0.2, 10.2], wait: 8 },
       { p: [61.6, 0.6], look: [riverX(0), 4.5, 0], wait: 6 },
       { p: [riverX(0) - 1, 0.9], look: [riverX(-60), -0.8, -60], wait: 11 },
       { p: [riverX(0) + 9.5, 0], look: [110, 3, -8], wait: 8 },

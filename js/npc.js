@@ -38,7 +38,7 @@ export const NPC_DEFS = [
   },
   {
     name: '빨래하는 루이즈', look: { dress: '#5a6ab0', apron: true, hat: 'bonnet', hair: '#4a3020', skin: '#e8b898' },
-    day: { kind: 'kneel', at: [riverX(10) - 7.7, 10], face: Math.PI / 2 }, night: null,
+    day: { kind: 'kneel', at: [riverX(10) - 9.0, 10], face: Math.PI / 2 }, night: null,   // 물가(물 밖)에 무릎 꿇고 앉는다
     lines: { day: ['다리 아래 물이 참 맑죠. 저 도개교가 올라갈 때면 아이들이 소리 지르며 좋아해요.', '빨래가 마르기 전에 해가 지면 안 되는데…'] },
   },
   {
