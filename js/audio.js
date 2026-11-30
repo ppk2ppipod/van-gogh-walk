@@ -1,4 +1,4 @@
-// 절차적 사운드: 바람, 강물, 분수, 새, 가끔 우는 귀뚜라미, LP 질감의 앰비언트 음악, 교회 종, 발소리
+// 절차적 사운드: 바람, 강물, 분수, 새, 가끔 우는 귀뚜라미, 잠들기 좋은 포근한 자장가(LP 질감), 교회 종, 발소리
 export class Sound {
   constructor() { this.ctx = null; this.muted = false; this.t = 0; }
   start() {
@@ -34,9 +34,9 @@ export class Sound {
     // ---- 음악: LP로 듣는 듯한 앰비언트 ----
     // 버스 → 따뜻한 로우패스/하이패스(레코드 음역) → 잔향 → 마스터
     this.music = c.createGain(); this.music.gain.value = 0;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.4;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 110;
-    const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 700; mid.gain.value = 2.5; mid.Q.value = 0.6;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900; lp.Q.value = 0.3;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
+    const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 420; mid.gain.value = 3; mid.Q.value = 0.6;
     const rv = c.createConvolver();
     const il = c.sampleRate * 3.5, ib = c.createBuffer(2, il, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const x = ib.getChannelData(ch); for (let i = 0; i < il; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / il, 2.6); }
@@ -48,18 +48,18 @@ export class Sound {
     this.music.connect(this.master);
     // 턴테이블의 미세한 음정 흔들림 (wow & flutter)
     this.wow = c.createGain(); this.wow.gain.value = 1;
-    const w1 = c.createOscillator(); w1.frequency.value = 0.55; const wg1 = c.createGain(); wg1.gain.value = 7; w1.connect(wg1).connect(this.wow);
-    const w2 = c.createOscillator(); w2.frequency.value = 5.3; const wg2 = c.createGain(); wg2.gain.value = 1.6; w2.connect(wg2).connect(this.wow);
+    const w1 = c.createOscillator(); w1.frequency.value = 0.55; const wg1 = c.createGain(); wg1.gain.value = 4; w1.connect(wg1).connect(this.wow);
+    const w2 = c.createOscillator(); w2.frequency.value = 5.3; const wg2 = c.createGain(); wg2.gain.value = 0.8; w2.connect(wg2).connect(this.wow);
     w1.start(); w2.start();
     // 바늘 지직임 + 옅은 히스
     const cl = c.sampleRate * 6, cb = c.createBuffer(1, cl, c.sampleRate), cd = cb.getChannelData(0);
     for (let i = 0; i < cl; i++) cd[i] = (Math.random() * 2 - 1) * 0.012;
-    for (let k = 0; k < 70; k++) { const at = (Math.random() * (cl - 200)) | 0, a = 0.15 + Math.random() * 0.55, n = 6 + (Math.random() * 40) | 0; for (let i = 0; i < n; i++) cd[at + i] += (Math.random() * 2 - 1) * a * (1 - i / n); }
+    for (let k = 0; k < 70; k++) { const at = (Math.random() * (cl - 200)) | 0, a = 0.08 + Math.random() * 0.2, n = 6 + (Math.random() * 40) | 0; for (let i = 0; i < n; i++) cd[at + i] += (Math.random() * 2 - 1) * a * (1 - i / n); }
     const cs = c.createBufferSource(); cs.buffer = cb; cs.loop = true;
     const cf = c.createBiquadFilter(); cf.type = 'bandpass'; cf.frequency.value = 2200; cf.Q.value = 0.5;
     this.crackle = c.createGain(); this.crackle.gain.value = 0;
     cs.connect(cf).connect(this.crackle).connect(this.master); cs.start();
-    this.nextChord = c.currentTime + 1.5; this.chordIdx = 0;
+    this.nextBar = c.currentTime + 1.5; this.bar = 0; this.motif = {}; this.mel = 4;
   }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.1); }
   note(freq, t, dur, vol, dest, type = 'sawtooth', cutoff = 1800) {
@@ -84,36 +84,56 @@ export class Sound {
     }
   }
   // 부드러운 전자피아노 한 음
-  _key(midi, t, vol) {
+  _key(midi, t, vol, len = 4.5, atk = 0.02) {
     const c = this.ctx, f = 440 * Math.pow(2, (midi - 69) / 12);
     const g = c.createGain();
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(vol * 0.3, t + 0.9); g.gain.exponentialRampToValueAtTime(0.0005, t + 4.5);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(vol * 0.3, t + atk + len * 0.2); g.gain.exponentialRampToValueAtTime(0.0005, t + len);
     g.connect(this.musicIn);
     for (const [mul, v] of [[1, 1], [2, 0.18], [3, 0.05]]) {
       const o = c.createOscillator(), og = c.createGain(); o.type = 'sine'; o.frequency.value = f * mul; og.gain.value = v;
-      this.wow.connect(o.detune); o.connect(og).connect(g); o.start(t); o.stop(t + 4.6);
+      this.wow.connect(o.detune); o.connect(og).connect(g); o.start(t); o.stop(t + len + 0.1);
     }
   }
-  _music(night) {
-    const c = this.ctx;
-    // 밤: 느리고 어두운 9화음 / 낮: 조금 더 밝게
-    const NIGHT = [[38, 57, 65, 72, 76], [34, 53, 62, 69, 72], [41, 60, 64, 67, 76], [33, 52, 60, 67, 71], [31, 55, 58, 65, 69], [36, 55, 62, 64, 71]];
-    const DAY = [[41, 60, 64, 69, 76], [36, 55, 64, 67, 74], [45, 57, 64, 67, 72], [43, 55, 62, 69, 72]];
-    if (this.nextChord < c.currentTime - 1) this.nextChord = c.currentTime + 0.3; // 탭이 쉬다 돌아왔을 때 몰아서 울리지 않게
-    while (this.nextChord < c.currentTime + 0.5) {
-      const prog = night > 0.5 ? NIGHT : DAY, ch = prog[this.chordIdx % prog.length], t = this.nextChord;
-      const dur = night > 0.5 ? 9.5 : 8;
-      ch.forEach((m, i) => this._pad(m, t + i * 0.35, dur, i === 0 ? 0.075 : 0.042));
-      // 드문드문 떨어지는 피아노 음 (화음 구성음 + 한 옥타브 위)
-      const n = 1 + (Math.random() * 3 | 0);
-      let kt = t + 1.2 + Math.random() * 1.5;
-      for (let i = 0; i < n; i++) {
-        const m = ch[1 + (Math.random() * (ch.length - 1) | 0)] + (Math.random() < 0.6 ? 12 : 0);
-        this._key(m, kt, 0.045 + Math.random() * 0.025);
-        if (Math.random() < 0.35) this._key(m + (Math.random() < 0.5 ? 7 : -5), kt + 0.42, 0.03);
-        kt += 1.6 + Math.random() * 2.6;
+  // 자장가: 느린 3박자, 바장조 5음 음계의 단순한 가락이 되풀이된다 (A A B A). 놀랄 만한 소리는 없다.
+  _music() {
+    const c = this.ctx, BEAT = 1.08, BAR = BEAT * 3;
+    const F = { bass: 41, arp: [53, 60, 57], pad: [53, 57, 60, 67] }, Dm = { bass: 38, arp: [50, 57, 53], pad: [50, 53, 57, 60] },
+      Bb = { bass: 46, arp: [53, 58, 62], pad: [53, 58, 62, 65] }, Cs = { bass: 48, arp: [55, 60, 65], pad: [48, 55, 60, 65] },
+      C = { bass: 48, arp: [52, 55, 60], pad: [48, 52, 55, 62] }, FA = { bass: 45, arp: [53, 60, 57], pad: [53, 57, 60, 65] }, Gm = { bass: 43, arp: [50, 58, 53], pad: [50, 53, 58, 62] };
+    const SEC = { A: [F, Dm, Bb, Cs], B: [Bb, FA, Gm, C] }, FORM = ['A', 'A', 'B', 'A'];
+    const PENTA = [60, 62, 65, 67, 69, 72, 74, 77, 79, 81];             // 도 레 파 솔 라 (바장조 5음)
+    if (this.nextBar < c.currentTime - 1) this.nextBar = c.currentTime + 0.3;   // 탭이 쉬다 돌아왔을 때 몰아서 울리지 않게
+    while (this.nextBar < c.currentTime + 0.6) {
+      const t = this.nextBar, bar = this.bar, inSec = bar % 8, secNo = (bar / 8) | 0, name = FORM[secNo % 4], ch = SEC[name][inSec >> 1];
+      const breath = 0.85 + 0.15 * Math.sin(bar * 0.4);                   // 숨 쉬듯 천천히 커졌다 작아진다
+      // 패드: 화음이 바뀔 때마다 길게 번진다
+      if (inSec % 2 === 0) ch.pad.forEach((m, i) => this._pad(m, t + i * 0.3, BAR * 2 * 0.8, (i === 0 ? 0.06 : 0.034) * breath));
+      // 왼손: 쿵 · 짝 · 짝 대신 아주 여린 분산화음
+      this._key(ch.bass, t, 0.05 * breath, 6, 0.06);
+      if (Math.random() < 0.85) this._key(ch.arp[1 - (bar & 1)], t + BEAT + (Math.random() - 0.5) * 0.03, 0.022 * breath, 4, 0.05);
+      if (Math.random() < 0.8) this._key(ch.arp[2], t + BEAT * 2 + (Math.random() - 0.5) * 0.03, 0.02 * breath, 4, 0.05);
+      // 가락: 섹션마다 8마디 동기를 만들어 두고 되풀이한다. 한 바퀴(AABA)를 돌 때마다 조금 새로 짓는다.
+      const key = name + ((secNo / 4) | 0);
+      if (!this.motif[key]) {
+        const m = []; let i = this.mel;
+        const near = tones => { let best = i, bd = 99; PENTA.forEach((p, k) => { if (k < 2 || k > 8) return; if (tones.some(x => (x - p) % 12 === 0)) { const d = Math.abs(k - i) + Math.random() * 0.8; if (d < bd) { bd = d; best = k; } } }); return best; };
+        for (let b = 0; b < 8; b++) {
+          const cd = SEC[name][b >> 1], r = Math.random(), notes = [];
+          if (b === 7) { i = near([65, 69]); notes.push([0, i, 3]); }                       // 끝은 으뜸음 쪽으로 길게
+          else if (b === 3 && r < 0.5) { /* 숨 고르기 */ }
+          else {
+            i = near(cd.pad);
+            if (r < 0.4) notes.push([0, i, 3]);
+            else if (r < 0.8) { notes.push([0, i, 2]); i = Math.max(2, Math.min(8, i + (Math.random() < 0.5 ? -1 : 1))); notes.push([2, i, 1]); }
+            else { notes.push([0, i, 1]); i = Math.max(2, Math.min(8, i + (Math.random() < 0.5 ? -1 : 1))); notes.push([1, i, 2]); }
+          }
+          m.push(notes);
+        }
+        this.mel = i; this.motif = { [key]: m, ...(name === 'A' ? {} : { ['A' + ((secNo / 4) | 0)]: this.motif['A' + ((secNo / 4) | 0)] }) };
       }
-      this.nextChord += dur; this.chordIdx++;
+      for (const [beat, k, len] of this.motif[key][inSec])
+        this._key(PENTA[k], t + beat * BEAT + (Math.random() - 0.5) * 0.025, (0.046 + Math.random() * 0.008) * breath, 2.2 + len * 1.3, 0.045);
+      this.nextBar += BAR; this.bar++;
     }
   }
   chirp() {
@@ -122,7 +142,7 @@ export class Sound {
     for (let i = 0; i < n; i++) {
       const o = c.createOscillator(), g = c.createGain(), s = t + i * (0.09 + Math.random() * 0.05);
       o.frequency.setValueAtTime(base, s); o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.4), s + 0.05); o.frequency.exponentialRampToValueAtTime(base * 0.9, s + 0.08);
-      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.025, s + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, s + 0.09);
+      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.011, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, s + 0.09);
       o.connect(g).connect(this.master); o.start(s); o.stop(s + 0.1);
     }
   }
@@ -156,14 +176,14 @@ export class Sound {
     set(this.fount.g.gain, 0.035 * Math.max(0, 1 - s.fountDist / 14));
     // 귀뚜라미: 밤에 15~35초에 한 번, 2~3초만
     if (s.night > 0.5 && this.t > this.nextCricket) {
-      const g = this.cricket.gain, d = 1.8 + Math.random() * 1.6, v = 0.006 + Math.random() * 0.004;
+      const g = this.cricket.gain, d = 1.8 + Math.random() * 1.6, v = 0.003 + Math.random() * 0.002;
       g.cancelScheduledValues(ct); g.setValueAtTime(0, ct); g.linearRampToValueAtTime(v, ct + 0.4); g.setValueAtTime(v, ct + d); g.linearRampToValueAtTime(0, ct + d + 0.8);
       this.nextCricket = this.t + 15 + Math.random() * 20;
     }
     // 음악: 어디서나 조용히, 밤에는 조금 더 또렷하게
-    set(this.music.gain, 0.5 + 0.2 * s.night);
-    set(this.crackle.gain, 0.05);
-    this._music(s.night);
-    if (s.day > 0.4 && Math.random() < dt * 0.35) this.chirp();
+    set(this.music.gain, 0.8);
+    set(this.crackle.gain, 0.022);
+    this._music();
+    if (s.day > 0.4 && Math.random() < dt * 0.12) this.chirp();
   }
 }
